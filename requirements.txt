@@ -2,3 +2,5 @@
 # The WhisperJAV 1.10.4 Python environment already provides pywebview;
 # install this only if "import webview" fails in that environment.
 pywebview>=6.2,<7
+# MTP phone import uses the Windows Shell COM objects provided by pywin32.
+pywin32>=306; sys_platform == "win32"

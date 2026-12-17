@@ -26,6 +26,15 @@
     retryBtn: $("#retryBtn"), errorBackBtn: $("#errorBackBtn"),
     dedupeToggle: $("#dedupeToggle"), mp3Toggle: $("#mp3Toggle"),
     toast: $("#toast"),
+    pickPhoneBtn: $("#pickPhoneBtn"), phoneDialog: $("#phoneDialog"),
+    phoneModeButtons: Array.from(document.querySelectorAll(".phone-mode")),
+    phoneInstructions: $("#phoneInstructions"), phoneUpBtn: $("#phoneUpBtn"),
+    phoneRefreshBtn: $("#phoneRefreshBtn"), phoneCrumbs: $("#phoneCrumbs"),
+    phoneFilter: $("#phoneFilter"), phoneImportBtn: $("#phoneImportBtn"),
+    phoneStatus: $("#phoneStatus"), phoneError: $("#phoneError"),
+    phoneList: $("#phoneList"), phoneProgress: $("#phoneProgress"),
+    phoneProgressTitle: $("#phoneProgressTitle"), phoneProgressFill: $("#phoneProgressFill"),
+    phoneProgressDetail: $("#phoneProgressDetail"), phoneCancelBtn: $("#phoneCancelBtn"),
   };
 
   let api = null;
@@ -44,11 +53,42 @@
   let startedAt = 0;
   let lastLogText = "";
   let toastTimer = null;
+  let phoneMethod = "mtp";
+  let phonePath = [];
+  let phoneEntries = [];
+  let phoneCanImport = false;
+  let phoneLoading = false;
+  let phoneImportActive = false;
+  let phoneCancelRequested = false;
+  let phoneListGeneration = 0;
+  let phoneImportPoll = null;
 
   const stageTitles = {
     1: ["听写日文", "WhisperJAV 正在本机分析音频，请让它安静地听完。"],
     2: ["翻译成中文", "DeepSeek 正在推敲每一句的语气与停顿。"],
     3: ["写入 LRC", "正在把中文和时间轴整理成幕读可读的字幕。"],
+  };
+
+  const phoneInstructionsHtml = {
+    mtp: [
+      "<strong>默认方式 · 不需要开启 USB 调试</strong>",
+      "<ol class=\"phone-steps\">",
+      "<li>解锁手机，用能传数据的 USB 线连接电脑。</li>",
+      "<li>手机通知栏点「USB 用途」→ 选「传输文件 / MTP」；若手机询问是否允许访问数据，点「允许」。</li>",
+      "<li>点下面「刷新」，进入具体作品文件夹（例如：内部存储 / ASMR / 作品名）。</li>",
+      "</ol>",
+      "<small>只能看到设备名时，换一根数据线，并确认手机没有停在“仅充电”。</small>",
+    ].join(""),
+    adb: [
+      "<strong>高级方式 · 适合已开启 USB 调试的手机</strong>",
+      "<ol class=\"phone-steps\">",
+      "<li><b>开启开发者选项：</b>设置 → 关于手机 → 连续点「版本号」7 次（部分手机叫「软件版本号」），按提示输入锁屏密码。</li>",
+      "<li><b>开启 USB 调试：</b>设置 → 系统管理 / 更多设置 → 开发人员选项 → 打开「USB 调试」。</li>",
+      "<li><b>授权这台电脑：</b>用数据线连接手机并解锁；手机弹出「允许 USB 调试吗？」时勾选「始终允许使用这台计算机进行调试」→「允许」。没有弹窗，就在开发人员选项里点「撤销 USB 调试授权」后重新插线。</li>",
+      "<li>点下面「刷新」，选择作品文件夹。</li>",
+      "</ol>",
+      "<small>电脑还需要 adb.exe：可安装 Android SDK Platform-Tools 并加入 PATH，或把 ADB_PATH 环境变量设为 adb.exe 的完整路径。不同品牌的菜单名称可能略有不同。</small>",
+    ].join(""),
   };
 
   function buildWave(target, count, seed, maxHeight) {
@@ -222,6 +262,333 @@
       applyFolder(result);
     } catch (error) {
       showToast(`打开文件夹失败：${error && error.message ? error.message : error}`);
+    }
+  }
+
+  function formatBytes(value) {
+    const bytes = Number(value) || 0;
+    if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+    if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} B`;
+  }
+
+  function setPhoneError(message) {
+    el.phoneError.hidden = !message;
+    el.phoneError.textContent = message || "";
+  }
+
+  function stopPhoneImportPoll() {
+    if (phoneImportPoll) {
+      window.clearInterval(phoneImportPoll);
+      phoneImportPoll = null;
+    }
+  }
+
+  function renderPhoneCrumbs() {
+    el.phoneCrumbs.replaceChildren();
+    const crumbs = [];
+    if (phoneMethod === "mtp") {
+      crumbs.push({ label: "USB 手机", path: [] });
+      phonePath.forEach((name, index) => crumbs.push({ label: name, path: phonePath.slice(0, index + 1) }));
+    } else {
+      crumbs.push({ label: "ADB 设备", path: [] });
+      if (phonePath.length) {
+        crumbs.push({ label: "内部存储", path: [phonePath[0]] });
+        for (let index = 1; index < phonePath.length; index += 1) {
+          crumbs.push({ label: phonePath[index], path: phonePath.slice(0, index + 1) });
+        }
+      }
+    }
+    crumbs.forEach((crumb, index) => {
+      if (index > 0) {
+        const separator = document.createElement("span");
+        separator.className = "phone__sep";
+        separator.textContent = "›";
+        el.phoneCrumbs.appendChild(separator);
+      }
+      const last = index === crumbs.length - 1;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "phone__crumb";
+      button.textContent = crumb.label;
+      button.disabled = last || phoneImportActive || phoneLoading;
+      if (last) button.setAttribute("aria-current", "page");
+      else button.title = `返回 ${crumb.label}`;
+      button.addEventListener("click", () => {
+        if (!last && !phoneImportActive && !phoneLoading) loadPhoneFolder(crumb.path);
+      });
+      el.phoneCrumbs.appendChild(button);
+    });
+  }
+
+  function renderPhoneChrome() {
+    const locked = phoneImportActive || phoneLoading;
+    for (const button of el.phoneModeButtons) {
+      button.disabled = locked;
+      const active = button.dataset.phoneMethod === phoneMethod;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", String(active));
+    }
+    el.phoneUpBtn.disabled = locked || phonePath.length === 0;
+    el.phoneRefreshBtn.disabled = locked;
+    el.phoneFilter.disabled = locked;
+    el.phoneImportBtn.disabled = locked || !phoneCanImport;
+    el.phoneImportBtn.textContent = phoneImportActive ? "正在导入…" : "导入这个文件夹";
+    el.phoneImportBtn.title = !phoneImportActive && !phoneLoading && !phoneCanImport
+      ? "先进入具体的作品文件夹再导入"
+      : "";
+    el.phoneCancelBtn.textContent = phoneImportActive
+      ? (phoneCancelRequested ? "正在取消…" : "取消导入")
+      : "关闭";
+    el.phoneCancelBtn.disabled = phoneImportActive && phoneCancelRequested;
+  }
+
+  function renderPhone() {
+    renderPhoneCrumbs();
+    renderPhoneChrome();
+    if (phoneImportActive) {
+      el.phoneProgress.hidden = false;
+      el.phoneList.hidden = true;
+      return;
+    }
+    el.phoneProgress.hidden = true;
+    el.phoneList.hidden = false;
+    el.phoneList.replaceChildren();
+    if (phoneLoading) {
+      const loading = document.createElement("div");
+      loading.className = "phone-empty";
+      loading.textContent = "正在读取手机文件夹…";
+      el.phoneList.appendChild(loading);
+      return;
+    }
+    const query = el.phoneFilter.value.trim().normalize("NFKC").toLowerCase();
+    const matches = query
+      ? phoneEntries.filter((entry) => String(entry.name).normalize("NFKC").toLowerCase().includes(query))
+      : phoneEntries;
+    if (!matches.length) {
+      const empty = document.createElement("div");
+      empty.className = "phone-empty";
+      if (phoneEntries.length) empty.textContent = "没有匹配的文件夹，换一个筛选词试试。";
+      else if (phoneCanImport) empty.textContent = "这里没有子文件夹。如果音频直接放在当前文件夹，可以点“导入这个文件夹”。";
+      else if (phonePath.length === 0) empty.textContent = "这里没有可显示的设备。请按上面的步骤连接手机，再点“刷新”。";
+      else empty.textContent = "这个位置没有子文件夹。请返回上一层。";
+      el.phoneList.appendChild(empty);
+      return;
+    }
+    for (const entry of matches) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "phone-entry";
+      row.setAttribute("role", "option");
+      row.title = `进入 ${entry.name}`;
+      const name = document.createElement("span");
+      name.className = "phone-entry__name";
+      name.textContent = entry.name;
+      row.appendChild(name);
+      if (entry.detail) {
+        const detail = document.createElement("span");
+        detail.className = "phone-entry__detail";
+        detail.textContent = entry.detail;
+        row.appendChild(detail);
+      }
+      row.addEventListener("click", () => {
+        if (!phoneImportActive && !phoneLoading) loadPhoneFolder([...phonePath, entry.name]);
+      });
+      el.phoneList.appendChild(row);
+    }
+  }
+
+  async function loadPhoneFolder(path) {
+    if (!api || phoneImportActive) return;
+    const generation = ++phoneListGeneration;
+    phoneLoading = true;
+    phonePath = Array.isArray(path) ? path.slice() : [];
+    phoneEntries = [];
+    phoneCanImport = false;
+    el.phoneFilter.value = "";
+    setPhoneError("");
+    el.phoneStatus.textContent = "正在读取手机文件夹…";
+    renderPhone();
+    let result;
+    try {
+      result = await api.phone_list(phoneMethod, phonePath);
+    } catch (error) {
+      if (generation !== phoneListGeneration) return;
+      phoneLoading = false;
+      el.phoneStatus.textContent = "";
+      setPhoneError(`读取手机文件夹失败：${error && error.message ? error.message : error}`);
+      renderPhone();
+      return;
+    }
+    if (generation !== phoneListGeneration || phoneImportActive) return;
+    phoneLoading = false;
+    if (!result || !result.ok) {
+      el.phoneStatus.textContent = "请检查手机连接，或换一种连接方式。";
+      setPhoneError((result && result.error) || "无法读取手机文件夹。");
+      renderPhone();
+      return;
+    }
+    phonePath = Array.isArray(result.segments) ? result.segments.slice() : phonePath;
+    phoneEntries = Array.isArray(result.entries) ? result.entries : [];
+    phoneCanImport = Boolean(result.canImport);
+    el.phoneStatus.textContent = result.note || (phoneEntries.length ? `找到 ${phoneEntries.length} 个子文件夹` : "");
+    const autoEnter = phoneEntries.length === 1
+      && (phonePath.length === 0 || (phoneMethod === "mtp" && phonePath.length === 1));
+    if (autoEnter) {
+      await loadPhoneFolder([...phonePath, phoneEntries[0].name]);
+      return;
+    }
+    renderPhone();
+  }
+
+  function choosePhoneMethod(method) {
+    if (phoneImportActive || phoneLoading) return;
+    if (method !== "mtp" && method !== "adb") return;
+    phoneMethod = method;
+    phonePath = [];
+    phoneEntries = [];
+    phoneCanImport = false;
+    el.phoneFilter.value = "";
+    el.phoneInstructions.innerHTML = phoneInstructionsHtml[method];
+    setPhoneError("");
+    el.phoneStatus.textContent = "";
+    renderPhone();
+    loadPhoneFolder([]);
+  }
+
+  function openPhoneDialog() {
+    if (!api || busy || phoneImportActive) return;
+    stopPhoneImportPoll();
+    phoneMethod = "mtp";
+    phonePath = [];
+    phoneEntries = [];
+    phoneCanImport = false;
+    phoneLoading = false;
+    phoneCancelRequested = false;
+    phoneListGeneration += 1;
+    el.phoneFilter.value = "";
+    el.phoneInstructions.innerHTML = phoneInstructionsHtml.mtp;
+    setPhoneError("");
+    el.phoneStatus.textContent = "";
+    el.phoneProgress.hidden = true;
+    el.phoneList.hidden = false;
+    renderPhone();
+    if (!el.phoneDialog.open) el.phoneDialog.showModal();
+    loadPhoneFolder([]);
+  }
+
+  function resetPhoneDialog() {
+    stopPhoneImportPoll();
+    phoneListGeneration += 1;
+    phoneLoading = false;
+    phoneImportActive = false;
+    phoneCancelRequested = false;
+    el.phoneProgress.hidden = true;
+    el.phoneList.hidden = false;
+    setPhoneError("");
+    renderPhoneChrome();
+  }
+
+  function updatePhoneProgress(state) {
+    let title = "正在从手机导入作品";
+    if (state.phase === "scanning") title = "正在手机上查找音频";
+    else if (state.phase === "copying") title = "正在复制到电脑";
+    else if (state.phase === "scanning_local") title = "正在整理导入的作品";
+    el.phoneProgressTitle.textContent = title;
+    const total = Number(state.filesTotal) || 0;
+    const done = Number(state.filesDone) || 0;
+    const percent = total > 0 ? Math.max(3, Math.min(100, Math.round((done / total) * 100))) : 0;
+    el.phoneProgressFill.style.width = `${percent}%`;
+    const details = [];
+    if (total > 0) details.push(`${done} / ${total} 个音频`);
+    if (Number(state.bytesDone)) details.push(formatBytes(state.bytesDone));
+    else if (Number(state.bytesTotal)) details.push(`共 ${formatBytes(state.bytesTotal)}`);
+    const message = state.message || "";
+    el.phoneProgressDetail.textContent = details.length ? `${message} · ${details.join(" · ")}` : message;
+  }
+
+  async function pollPhoneImport() {
+    if (!api || !phoneImportActive) return;
+    let state;
+    try {
+      state = await api.get_phone_import_state();
+    } catch (error) {
+      stopPhoneImportPoll();
+      phoneImportActive = false;
+      phoneCancelRequested = false;
+      setPhoneError("和手机导入进程失去了联系，请重新打开导入窗口。");
+      renderPhone();
+      return;
+    }
+    if (!phoneImportActive) return;
+    if (state && state.state === "running") {
+      updatePhoneProgress(state);
+      return;
+    }
+    stopPhoneImportPoll();
+    if (state && state.state === "done" && state.result && state.result.ok) {
+      phoneImportActive = false;
+      phoneCancelRequested = false;
+      el.phoneDialog.close();
+      applyFolder(state.result);
+      showToast("已从手机导入到电脑。");
+      return;
+    }
+    phoneImportActive = false;
+    phoneCancelRequested = false;
+    if (state && state.state === "cancelled") {
+      setPhoneError(state.error || "已取消导入。");
+    } else {
+      setPhoneError((state && state.error) || "从手机导入失败。");
+    }
+    el.phoneProgress.hidden = true;
+    el.phoneList.hidden = false;
+    renderPhone();
+  }
+
+  async function startPhoneImport() {
+    if (!api || phoneImportActive || phoneLoading || !phoneCanImport) return;
+    const method = phoneMethod;
+    const path = phonePath.slice();
+    phoneImportActive = true;
+    phoneCancelRequested = false;
+    setPhoneError("");
+    el.phoneProgressTitle.textContent = "正在从手机导入作品";
+    el.phoneProgressFill.style.width = "0%";
+    el.phoneProgressDetail.textContent = "正在准备读取手机文件夹…";
+    renderPhone();
+    let reply;
+    try {
+      reply = await api.start_phone_import(method, path);
+    } catch (error) {
+      reply = { ok: false, error: error && error.message ? error.message : String(error) };
+    }
+    if (!reply || !reply.ok) {
+      phoneImportActive = false;
+      setPhoneError((reply && reply.error) || "无法开始手机导入。");
+      renderPhone();
+      return;
+    }
+    phoneImportPoll = window.setInterval(pollPhoneImport, 300);
+    await pollPhoneImport();
+  }
+
+  async function requestPhoneCancelImport() {
+    if (!api || !phoneImportActive || phoneCancelRequested) return;
+    phoneCancelRequested = true;
+    renderPhoneChrome();
+    try {
+      const reply = await api.cancel_phone_import();
+      if (reply && reply.ok === false) {
+        phoneCancelRequested = false;
+        setPhoneError(reply.error || "无法取消手机导入。");
+        renderPhoneChrome();
+      }
+    } catch (error) {
+      phoneCancelRequested = false;
+      setPhoneError(`无法取消手机导入：${error && error.message ? error.message : error}`);
+      renderPhoneChrome();
     }
   }
 
@@ -476,6 +843,36 @@
     for (const button of el.modeButtons) {
       button.addEventListener("click", () => chooseMode(button.dataset.mode));
     }
+    el.pickPhoneBtn.addEventListener("click", openPhoneDialog);
+    for (const button of el.phoneModeButtons) {
+      button.addEventListener("click", () => choosePhoneMethod(button.dataset.phoneMethod));
+    }
+    el.phoneUpBtn.addEventListener("click", () => {
+      if (!phoneImportActive && !phoneLoading && phonePath.length > 0) {
+        loadPhoneFolder(phonePath.slice(0, -1));
+      }
+    });
+    el.phoneRefreshBtn.addEventListener("click", () => {
+      if (!phoneImportActive && !phoneLoading) loadPhoneFolder(phonePath);
+    });
+    el.phoneFilter.addEventListener("input", () => {
+      if (!phoneImportActive && !phoneLoading) renderPhone();
+    });
+    el.phoneImportBtn.addEventListener("click", startPhoneImport);
+    el.phoneCancelBtn.addEventListener("click", () => {
+      if (phoneImportActive) requestPhoneCancelImport();
+      else el.phoneDialog.close();
+    });
+    el.phoneDialog.addEventListener("cancel", (event) => {
+      if (phoneImportActive) {
+        event.preventDefault();
+        requestPhoneCancelImport();
+      }
+    });
+    el.phoneDialog.addEventListener("close", resetPhoneDialog);
+    el.phoneDialog.addEventListener("click", (event) => {
+      if (event.target === el.phoneDialog && !phoneImportActive) el.phoneDialog.close();
+    });
   }
 
   async function boot() {

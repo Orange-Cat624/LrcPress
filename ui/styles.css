@@ -579,3 +579,63 @@ body[data-state="done"] .statusline__left i { background: #8aa072; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
 }
+
+/* USB phone import */
+.source-alt { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 11px; }
+.source-alt__link { font-size: 11px; }
+.source-alt__note { color: var(--muted-2); font-size: 10px; letter-spacing: 0.035em; }
+
+.phone-modal { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 28px); padding: 0; overflow: hidden; }
+.phone { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 28px); padding: 22px 26px 18px; overflow: auto; background: var(--paper); color: var(--paper-ink); }
+.phone__head .modal__kicker { margin-bottom: 6px; }
+.phone .phone__head h2 { margin: 0; font-size: 28px; }
+.phone .phone__head p { margin: 7px 0 0; font-size: 11.5px; line-height: 1.55; }
+.phone-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border: 1px solid rgba(109, 79, 128, 0.13); border-radius: 12px; background: var(--paper-2); }
+.phone-mode { min-height: 34px; padding: 4px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--paper-muted); font-size: 11.5px; font-weight: 600; cursor: pointer; transition: background 0.2s ease, color 0.2s ease; }
+.phone-mode small { margin-left: 4px; font-size: 9px; font-weight: 400; opacity: 0.72; }
+.phone-mode:hover:not(:disabled) { background: rgba(255, 255, 255, 0.45); color: var(--paper-ink); }
+.phone-mode.is-active { background: var(--paper-ink); color: var(--cream); }
+.phone-mode.is-active small { color: var(--orange-hot); opacity: 0.92; }
+.phone-mode:disabled { opacity: 0.5; cursor: not-allowed; }
+.phone__instructions { max-height: 170px; overflow: auto; padding: 10px 12px; border: 1px solid rgba(109, 79, 128, 0.14); border-radius: 12px; background: rgba(238, 228, 240, 0.53); color: var(--paper-muted); font-size: 10.8px; line-height: 1.5; }
+.phone__instructions > strong { display: block; margin-bottom: 3px; color: var(--paper-ink); font-size: 11.2px; }
+.phone-steps { margin: 0; padding-left: 17px; }
+.phone-steps li { margin: 2px 0; }
+.phone-steps b { color: var(--paper-ink); font-weight: 600; }
+.phone__instructions small { display: block; margin-top: 5px; color: var(--paper-muted); font-size: 9.9px; line-height: 1.45; }
+.phone__toolbar { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.phone__tool { flex: 0 0 auto; padding: 4px 8px; border: 1px solid rgba(109, 79, 128, 0.19); border-radius: 8px; background: rgba(255, 255, 255, 0.4); color: var(--paper-ink); font-size: 10.5px; cursor: pointer; white-space: nowrap; }
+.phone__tool:disabled { opacity: 0.38; cursor: not-allowed; }
+.phone__crumbs { display: flex; flex: 1 1 auto; align-items: center; gap: 1px; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
+.phone__crumb { flex: 0 1 auto; max-width: 180px; padding: 2px 3px; overflow: hidden; border: 0; background: transparent; color: var(--paper-muted); font-size: 10px; text-overflow: ellipsis; text-decoration: underline; text-decoration-color: rgba(119, 101, 128, 0.32); text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+.phone__crumb:last-child { color: var(--paper-ink); font-weight: 600; text-decoration: none; cursor: default; }
+.phone__sep { flex: 0 0 auto; color: #b09abb; font-size: 10px; }
+.phone__filter-row { display: flex; gap: 8px; align-items: stretch; }
+.phone__filter { flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid #d3c2da; border-radius: 9px; background: rgba(255, 255, 255, 0.55); color: var(--paper-ink); font-size: 11px; }
+.phone__filter:focus { border-color: var(--orange); outline: 2px solid rgba(243, 160, 92, 0.38); outline-offset: 1px; }
+.phone__import-btn { flex: 0 0 auto; min-height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: var(--paper-ink); color: var(--cream); font-size: 11px; font-weight: 600; cursor: pointer; }
+.phone__import-btn:disabled { opacity: 0.36; cursor: not-allowed; }
+.phone__status { min-height: 15px; color: var(--paper-muted); font-size: 10.5px; line-height: 1.45; }
+.phone__error { padding: 8px 10px; border: 1px solid rgba(204, 107, 81, 0.2); border-radius: 9px; background: rgba(204, 107, 81, 0.09); color: #9b4a3d; font-size: 10.5px; line-height: 1.5; }
+.phone__list { display: flex; flex-direction: column; gap: 2px; min-height: 100px; max-height: 190px; padding: 4px; overflow: auto; border: 1px solid rgba(109, 79, 128, 0.14); border-radius: 12px; background: rgba(255, 255, 255, 0.28); }
+.phone-entry { display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--paper-ink); font-size: 11.5px; text-align: left; cursor: pointer; }
+.phone-entry::before { content: "›"; flex: 0 0 auto; color: #8c6d9e; font-family: var(--font-latin); font-size: 15px; line-height: 1; }
+.phone-entry:hover { background: rgba(243, 160, 92, 0.16); }
+.phone-entry:focus-visible { outline: 2px solid #724b88; outline-offset: 1px; }
+.phone-entry__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-entry__detail { flex: 0 1 auto; max-width: 34%; overflow: hidden; color: var(--paper-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.phone-empty { padding: 14px 10px; color: var(--paper-muted); font-size: 11px; line-height: 1.6; text-align: center; }
+.phone__progress { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border: 1px solid rgba(109, 79, 128, 0.14); border-radius: 12px; background: rgba(238, 228, 240, 0.5); }
+.phone__progress-title { color: var(--paper-ink); font-size: 11px; font-weight: 600; }
+.phone__progress-track { height: 6px; overflow: hidden; border-radius: 999px; background: var(--paper-2); }
+.phone__progress-track i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--orange); transition: width 0.25s ease; }
+.phone__progress-detail { color: var(--paper-muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.phone__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.phone__foot-note { color: var(--paper-muted); font-size: 10px; line-height: 1.45; }
+.phone__cancel { flex: 0 0 auto; min-height: 35px; padding: 6px 13px; border-radius: 10px; font-size: 11px; }
+.phone__cancel:disabled { opacity: 0.55; cursor: not-allowed; }
+
+@media (max-width: 700px) {
+  .phone { padding: 19px 17px 16px; }
+  .phone__foot { align-items: flex-start; flex-direction: column; }
+}

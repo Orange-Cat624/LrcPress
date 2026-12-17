@@ -187,13 +187,13 @@ try {
         Write-Host 'WhisperJAV 自检通过。'
 
         Write-Step '3/6  检查界面组件 pywebview'
-        & $wjPython -c "import webview" 2>$null
+        & $wjPython -c "import webview, win32com" 2>$null
         if ($LASTEXITCODE -ne 0) {
-            Write-Host '缺少 pywebview，正在安装...'
+            Write-Host '缺少 pywebview 或 pywin32（MTP 手机导入所需），正在安装...'
             & $wjPython -m pip install -r (Join-Path $InstallDir 'requirements.txt')
-            if ($LASTEXITCODE -ne 0) { throw 'pywebview 安装失败。' }
+            if ($LASTEXITCODE -ne 0) { throw 'pywebview / pywin32 安装失败。' }
         } else {
-            Write-Host 'pywebview 已安装。'
+            Write-Host 'pywebview 与 pywin32 已安装。'
         }
 
         Write-Step '4/6  下载 Balanced 模型与 FireRedVAD'

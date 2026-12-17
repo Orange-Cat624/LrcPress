@@ -8,13 +8,16 @@ the methods on Api below.
 """
 from __future__ import annotations
 
+import copy
 import importlib.metadata
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import webview
@@ -26,6 +29,7 @@ KEY_PATH = ROOT / "config" / "deepseek.key"
 PIPELINE = ROOT / "pipeline.py"
 sys.path.insert(0, str(ROOT))
 import pipeline  # noqa: E402  (same directory as this launcher)
+import phone_import  # noqa: E402  (same directory as this launcher)
 
 PYTHON = Path(sys.executable).with_name("python.exe")
 if not PYTHON.exists():
@@ -156,6 +160,11 @@ class Api:
             "result": {"audio": 0, "lrcCount": 0, "lrcLines": 0, "lrcFolder": "", "lrcPaths": []},
             "error": "",
         }
+        self._phone_lock = threading.Lock()
+        self._phone_state: dict = {"state": "idle"}
+        self._phone_thread: threading.Thread | None = None
+        self._phone_cancel = threading.Event()
+        phone_import.cleanup_incomplete_imports(ROOT / "imports")
 
     # ---------- helpers ----------
     @staticmethod
@@ -310,6 +319,149 @@ class Api:
             "preview": [file.name for file in files[:3]],
         }
 
+    # ---------- phone import (MTP default, ADB advanced) ----------
+    def phone_list(self, method: str = "mtp", segments: list[str] | None = None) -> dict:
+        if isinstance(segments, str):
+            return {"ok": False, "error": "手机文件夹路径无效。"}
+        path = [str(part) for part in (segments or [])]
+        return phone_import.list_phone(str(method or ""), path)
+
+    @staticmethod
+    def _phone_destination(label: str) -> Path:
+        imports_dir = ROOT / "imports"
+        imports_dir.mkdir(parents=True, exist_ok=True)
+        safe = phone_import._safe_windows_parts([label or "手机作品"])[0][:80].rstrip(" .")
+        if not safe:
+            safe = "手机作品"
+        candidate = imports_dir / safe
+        suffix = 2
+        while candidate.exists():
+            candidate = imports_dir / f"{safe} ({suffix})"
+            suffix += 1
+        return candidate
+
+    def _phone_progress(self, update: dict) -> None:
+        with self._phone_lock:
+            if self._phone_state.get("state") == "running":
+                self._phone_state.update(update)
+
+    def start_phone_import(self, method: str, segments: list[str] | None = None) -> dict:
+        method = str(method or "")
+        if method not in ("mtp", "adb"):
+            return {"ok": False, "error": "不支持的手机导入方式。"}
+        if isinstance(segments, str):
+            return {"ok": False, "error": "手机文件夹路径无效。"}
+        path = [str(part) for part in (segments or [])]
+        minimum = 3 if method == "mtp" else 2
+        if len(path) < minimum:
+            return {"ok": False, "error": "请先进入具体的作品文件夹，再点“导入这个文件夹”。"}
+        with self._lock:
+            if self._proc is not None and self._proc.poll() is None:
+                return {"ok": False, "error": "字幕正在制作中，请完成或取消后再导入手机作品。"}
+        with self._phone_lock:
+            if self._phone_state.get("state") == "running":
+                return {"ok": False, "error": "已经有一个手机导入正在进行。"}
+            self._phone_cancel.clear()
+            self._phone_state = {
+                "state": "running",
+                "method": method,
+                "phase": "starting",
+                "message": "正在准备导入…",
+                "currentFile": "",
+                "filesTotal": 0,
+                "filesDone": 0,
+                "bytesTotal": 0,
+                "bytesDone": 0,
+                "destination": "",
+                "error": "",
+                "result": None,
+            }
+            self._phone_thread = threading.Thread(
+                target=self._phone_import_worker,
+                args=(method, path),
+                daemon=True,
+            )
+            self._phone_thread.start()
+        return {"ok": True}
+
+    def _phone_import_worker(self, method: str, segments: list[str]) -> None:
+        source_label = segments[-1] if segments else "手机作品"
+        final_dir: Path | None = None
+        temp_dir: Path | None = None
+        moved = False
+        try:
+            final_dir = self._phone_destination(source_label)
+            temp_dir = ROOT / "imports" / f".incoming-{uuid.uuid4().hex[:12]}"
+            temp_dir.mkdir(parents=True)
+            with self._phone_lock:
+                self._phone_state["destination"] = str(final_dir)
+            phone_import.import_audio(
+                method,
+                segments,
+                temp_dir,
+                self._phone_progress,
+                self._phone_cancel.is_set,
+            )
+            if self._phone_cancel.is_set():
+                raise phone_import.PhoneImportCancelled()
+            with self._phone_lock:
+                self._phone_state.update(phase="scanning_local", message="正在检查导入的音频…")
+            if final_dir.exists():
+                raise phone_import.PhoneImportError("导入目标文件夹已存在，请重试。")
+            temp_dir.rename(final_dir)
+            temp_dir = None
+            moved = True
+            result = self.scan_folder(str(final_dir))
+            if not result.get("ok"):
+                raise phone_import.PhoneImportError(result.get("error") or "导入的文件没有可处理的音频。")
+            result["importedFrom"] = source_label
+            with self._phone_lock:
+                self._phone_state.update(
+                    state="done",
+                    phase="done",
+                    message="导入完成，已选择到 LrcPress。",
+                    filesDone=self._phone_state.get("filesTotal", 0),
+                    result=result,
+                )
+        except phone_import.PhoneImportCancelled:
+            if temp_dir is not None:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+            if moved and final_dir is not None:
+                shutil.rmtree(final_dir, ignore_errors=True)
+            with self._phone_lock:
+                self._phone_state.update(
+                    state="cancelled",
+                    phase="cancelled",
+                    message="已取消导入，不完整文件已清理。",
+                    error="已取消导入，没有保留不完整的文件。",
+                    result=None,
+                )
+        except Exception as error:
+            if temp_dir is not None:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+            if moved and final_dir is not None:
+                shutil.rmtree(final_dir, ignore_errors=True)
+            with self._phone_lock:
+                self._phone_state.update(
+                    state="error",
+                    phase="error",
+                    message="导入没有完成。",
+                    error=str(error) or "无法从手机导入这个文件夹。",
+                    result=None,
+                )
+
+    def get_phone_import_state(self) -> dict:
+        with self._phone_lock:
+            return copy.deepcopy(self._phone_state)
+
+    def cancel_phone_import(self) -> dict:
+        with self._phone_lock:
+            if self._phone_state.get("state") != "running":
+                return {"ok": False, "error": "当前没有正在进行的手机导入。"}
+            self._phone_cancel.set()
+            self._phone_state["message"] = "正在取消，当前文件结束后会清理不完整文件…"
+        return {"ok": True}
+
     def save_api_key(self, key: str) -> dict:
         clean = str(key or "").strip()
         if not clean:
@@ -325,6 +477,9 @@ class Api:
         if self._window is None:
             return {"ok": False, "error": "窗口尚未准备好。"}
         config = config or {}
+        with self._phone_lock:
+            if self._phone_state.get("state") == "running":
+                return {"ok": False, "error": "手机导入还在进行，请等它完成或取消后再开始制作。"}
         folder = str(config.get("folder") or "").strip()
         path = Path(folder)
         if not path.exists() or not path.is_dir():
@@ -460,6 +615,13 @@ class Api:
 
     def shutdown(self) -> None:
         self.cancel_run()
+        try:
+            self.cancel_phone_import()
+            thread = self._phone_thread
+            if thread is not None and thread.is_alive():
+                thread.join(timeout=2.0)
+        except Exception:
+            pass
 
 
 def main() -> int:

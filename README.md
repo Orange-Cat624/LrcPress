@@ -24,6 +24,7 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
   - [第 5 步：设置 DeepSeek Key](#第-5-步设置-deepseek-key)
   - [第 6 步：生成字幕](#第-6-步生成字幕)
   - [第 7 步：导入幕读](#第-7-步导入幕读)
+- [从 USB 手机导入作品](#从-usb-手机导入作品)
 - [输出规则与自动清理](#输出规则与自动清理)
 - [命令行高级用法](#命令行高级用法)
 - [常见问题与排错](#常见问题与排错)
@@ -35,6 +36,7 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 
 - **一键安装**：运行一个安装脚本，自动下载程序、WhisperJAV、运行依赖和两种听写模式的模型，并创建快捷方式。
 - **一个文件夹完成全部流程**：递归发现 MP3、WAV、FLAC、M4A 等音频；显示音频数、章节数和格式。
+- **USB 手机导入**：首页可从 USB 手机直接选作品文件夹。默认用 MTP 文件传输，不需要开启 USB 调试；高级选项支持 ADB，并在界面里给出手机授权步骤。只复制音频到电脑，不改手机里的文件。
 - **两种听写模式可切换**：均衡 `Balanced`（默认，快而稳）或高保真 `Fidelity`（更细致、更慢，适合耳语和安静场景）；界面会显示所选模式的状态与首次下载提示。
 - **默认高质量路线**：WhisperJAV `balanced` + `aggressive` 敏感度 + `large-v2`；DeepSeek 日译中；`standard` 语气；简体中文。
 - **安静的桌面体验**：深茄紫的夜间录音间、暖橙色信号波形、右侧一张浅色「制作工单」；听写、翻译、写入 LRC 三阶段和实时日志在同一个窗口里完成。
@@ -54,7 +56,7 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 2. 等待安装器完成。它会自动：
    - 下载最新 LrcPress 程序源码；
    - 如果没有 WhisperJAV，会下载并静默安装官方 1.10.4 版本；
-   - 确认界面所需的 pywebview 已安装；
+   - 确认界面所需的 pywebview 和 MTP 所需的 pywin32 已安装；
    - 下载 Balanced 的 faster-whisper `large-v2` 和 Fidelity 所需的 FireRedVAD、OpenAI Whisper `large-v2.pt`；
    - 创建桌面和开始菜单快捷方式，并打开 LrcPress。
 3. 在 LrcPress 右侧点「设置 Key」，填入你自己的 DeepSeek API Key，就可以开始生成字幕了。
@@ -266,6 +268,43 @@ New-Item -ItemType Junction -Path "$env:USERPROFILE\.cache\whisper" -Target 'D:\
 
 不需要把 LRC 从 `字幕\` 里挑出来，也不需要改动原音频。示例：原音频 `#1.図書室での告白.wav` 对应 `字幕\#1.図書室での告白.lrc`。
 
+## 从 USB 手机导入作品
+
+不需要先把作品手动复制到电脑。在 LrcPress 首页点 **「从 USB 手机导入」**，用数据线连接手机并选择作品文件夹，LrcPress 会把其中的音频复制到 `LrcPress 安装目录\imports\<作品名>\`，然后自动把这个本地副本选为当前作品。之后听写、翻译、生成 LRC 的流程和本机文件夹完全一样。
+
+导入窗口只显示文件夹，支持用筛选框按名称查找（例如输入 `ASMR` 或作品名）。导入时只复制支持格式的音频文件，不复制封面和已有字幕；**手机里的文件不会被修改**。重复导入同名作品会得到 `作品名 (2)`，不会覆盖已有副本。请给 `imports\` 预留和手机作品大致相同的磁盘空间；不需要的旧副本可以直接在资源管理器里删除。
+
+### 默认方式：USB 文件传输（MTP，推荐）
+
+1. 解锁手机，用能传输数据的 USB 线连接电脑。
+2. 在手机通知栏点「USB 用途」→ 选择「**传输文件 / MTP**」。如果手机询问是否允许访问数据，选择「允许」。
+3. 在 LrcPress 点「从 USB 手机导入」。窗口默认就是 MTP；如果刚插上手机，点一下「刷新」。
+4. 依次进入「内部存储 → 作品所在文件夹 → 具体作品文件夹」。例如：`内部存储设备 → ASMR → 某部作品`。
+5. 点「**导入这个文件夹**」。窗口会显示正在查找和复制音频；完成后自动回到首页并选好导入的作品。
+
+**不需要开启开发者选项或 USB 调试。** 如果窗口中看不到手机：确认手机已解锁并选择了“传输文件”，换一根支持数据传输的线，或换一个 USB 接口后点「刷新」。如果只看到手机设备名、看不到存储，也通常是 USB 模式或数据线的问题。
+
+### 高级方式：ADB 调试
+
+ADB 是一种调试连接，适合已经在用 USB 调试的用户。它同样只读取音频，不会修改手机文件。
+
+手机端设置：
+
+1. **开启开发者选项**：设置 → 关于手机 → 连续点「版本号」7 次（部分手机叫「软件版本号」），按提示输入锁屏密码。
+2. **打开 USB 调试**：设置 → 系统管理 / 更多设置 → 开发人员选项 → 打开「USB 调试」。
+3. 用数据线连接电脑并解锁手机。手机弹出「**允许 USB 调试吗？**」时，勾选「**始终允许使用这台计算机进行调试**」→「允许」。
+4. **如果没有弹窗**：在开发人员选项里点「撤销 USB 调试授权」，拔掉数据线再重新连接，解锁后查看通知。
+5. 回到 LrcPress 导入窗口，点「**ADB 调试**」→「刷新」，选中作品文件夹后点「导入这个文件夹」。
+
+电脑端需要能运行 `adb.exe`。LrcPress 会从 `ADB_PATH`、`PATH`、`%ANDROID_HOME%` / `%ANDROID_SDK_ROOT%` 的 `platform-tools`、`runtime\platform-tools\` 等位置查找。最省事的安装方式是从 Google 官方下载 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)，解压后把 `platform-tools` 文件夹放到 `LrcPress\runtime\platform-tools\`，或把它的路径加入系统 `PATH`。ADB 是高级选项；日常使用优先选 MTP。
+
+### 手机导入过程中的提示
+
+- 导入时保持手机解锁、数据线连接；中途拔线或锁屏可能导致读取失败。
+- 取消或失败的导入不会留下不完整的作品副本；完成后才把副本放进 `imports\` 并自动选中。
+- 目前只支持**手机到电脑**的音频导入；导入后生成的 `字幕\` 仍需要你复制回手机，再在幕读里添加作品。
+- 详细的技术说明和测试记录见 [docs/phone-import.md](docs/phone-import.md)。
+
 ## 输出规则与自动清理
 
 ### 最终保留什么
@@ -379,6 +418,7 @@ $env:NO_PROXY = 'api.deepseek.com,localhost,127.0.0.1'
 ## 隐私与版权
 
 - 音频只交给本机的 WhisperJAV 处理，不上传到本项目或 DeepSeek。
+- USB 手机导入只在本机通过 Windows MTP 或 ADB 读取你选择的手机文件夹，不会上传音频或连接信息；手机里的文件不会被修改。
 - 选择 DeepSeek 翻译时，只有转写出的文字会发送到 DeepSeek API；请自行遵守 DeepSeek 的服务条款。
 - API Key 保存在本机 `config\deepseek.key`，不会写入 LRC、日志或界面。不要提交 Key，不要分享它。
 - 运行时会在 `logs\` 写入处理记录和报告；旧 LRC 覆盖备份在 `logs\lrc_backups\`。
@@ -391,7 +431,9 @@ Install-LrcPress.cmd    一键安装入口；单独下载也可运行
 installer/
   install.ps1           自动下载源码、WhisperJAV、模型并创建快捷方式
   fetch_models.py       下载 Hugging Face 模型（Balanced / FireRedVAD）
+docs\phone-import.md    USB 手机导入（MTP / ADB）的实现和验证记录
 desktop_app.py          pywebview 窗口启动器 + Api（文件夹选择、运行、取消、Key 存储）
+phone_import.py         USB 手机导入（MTP 默认 / ADB 高级）
 pipeline.py             WhisperJAV 听写 → 翻译 → LRC → 清理
 ui/
   index.html            主界面
@@ -399,13 +441,13 @@ ui/
   app.js                界面状态、轮询、对话框
   app.ico / app-icon.png  应用图标
   make_icon.py          重新生成图标（可选）
-requirements.txt        pywebview 依赖
+requirements.txt        pywebview / pywin32 依赖
 LICENSE                 GPL-3.0-only 全文
 THIRD_PARTY_NOTICES.md  第三方许可证
 CREDITS.md              致谢名单
 ```
 
-运行时才出现的本地文件：`config\deepseek.key`、`logs\pipeline_*.log/.report.json`、`logs\lrc_backups\`、`__pycache__\`。这些已被 `.gitignore` 排除。
+运行时才出现的本地文件：`config\deepseek.key`、`logs\pipeline_*.log/.report.json`、`logs\lrc_backups\`、`imports\`、`__pycache__\`。这些已被 `.gitignore` 排除。`imports\` 里的手机导入副本是你的作品数据，不会自动删除；不需要时可在资源管理器手动删除。未完成的导入使用隐藏的 `.incoming-*` 目录，会在取消/失败时清理，应用下次启动时也会清理遗留项。
 
 **定时清理：** 每次运行会写一对 `pipeline_<时间>.log` 和 `.report.json`。流水线启动时会自动只保留**最近 50 次运行**的日志和报告，更早的自动删除，所以长期使用不会无限累积。`logs\lrc_backups\` 里的旧 LRC 备份属于你主动覆盖前的安全副本，不参与自动删除。
 
@@ -417,6 +459,8 @@ CREDITS.md              致谢名单
 - 实测样本：一条 90 秒片段（9 条日文、12 条中文、12 行 LRC）、一条完整 453.7 秒音频（57 行 LRC）；用户也实测了一部多章节作品的整批处理，结果正常。
 - 默认 `balanced` 模式已验证；`fidelity` 模式也用 30 秒音频实测通过（FireRedVAD 切分 → OpenAI Whisper large-v2 听写 → DeepSeek 翻译 → 3 行 LRC → 自动清理），但尚未用它跑完整作品，耗时/显存占用会高于 Balanced。
 - 一键安装器已在本机现有安装目录实际跑通：下载最新源码、识别已有 WhisperJAV / pywebview、检查模型、创建快捷方式，退出码 0。全新电脑上通过官方安装器静默安装 WhisperJAV 的路径尚未在另一台干净机器上复测；如果受网络或权限限制，请使用上面的手动安装方法。
+- USB 导入：MTP 和 ADB 两条路径都在真机上实际复制了同一部作品的 3 个音频（约 15MB）并转换为作品库存档；界面流程、目录筛选、进入作品目录、复制进度、完成后自动选中均已验证。MTP 为免调试默认方式；ADB 需要电脑上可用的 platform-tools。MTP 经 Windows Shell 复制，大作品可能比普通磁盘复制慢；尚未用非常大的作品整批验证。
+- 手机导入目前只复制音频到电脑的 `imports\`，不做导入后自动回传手机，也不复制封面和已有字幕。
 - 语音识别可能漏掉耳语、喘息、音效或认错词；自动翻译也会有误。正式使用前请抽听校对。
 - 界面目前只接 DeepSeek 作为翻译服务；其他服务可通过命令行使用 WhisperJAV 支持的 provider，但未在本项目逐项验证。
 - 本项目提供源码启动方式，没有打包成独立 `.exe` 安装包。

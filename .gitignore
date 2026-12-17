@@ -11,6 +11,7 @@ __pycache__/
 # Local test audio/subtitles and other private inputs
 /private/
 /samples/
+/imports/
 *.lrc
 *.srt
 !docs/**/*.lrc
