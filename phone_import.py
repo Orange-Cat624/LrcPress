@@ -9,7 +9,9 @@ Two transports are supported:
   has enabled USB debugging. adb.exe is discovered from ADB_PATH, PATH or a
   few common SDK locations.
 
-Only audio files are copied. The phone is never modified.
+Audio is copied from the phone for local processing. When requested, finished
+LRC files are written back to the original work's 字幕 folder; original audio
+and other phone files are never modified.
 """
 from __future__ import annotations
 
@@ -574,6 +576,165 @@ def import_audio(
         return _mtp_import(segments, destination, progress, cancelled)
     if method == "adb":
         return _adb_import(segments, destination, progress, cancelled)
+    raise PhoneImportError("不支持的手机导入方式。")
+
+
+# ---------------------------------------------------------------------------
+# Return finished LRC files to the phone
+
+_FILE_OPERATION_FLAGS = 0x4 | 0x10 | 0x200 | 0x400  # silent, no confirmation/error UI
+
+
+def _mtp_item_in_folder(folder: Any, name: str) -> Any | None:
+    try:
+        for item in list(folder.Items()):
+            try:
+                if str(item.Name).casefold() == name.casefold():
+                    return item
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return None
+
+
+def _mtp_ensure_subfolder(parent: Any, name: str) -> Any:
+    existing = _mtp_item_in_folder(parent, name)
+    if existing is not None:
+        try:
+            if existing.IsFolder:
+                return existing.GetFolder
+        except Exception:
+            pass
+    try:
+        parent.NewFolder(name)  # returns before the MTP device reflects the new item
+    except Exception as error:
+        raise PhoneImportError(f"无法在手机上创建字幕文件夹：{error}") from error
+    deadline = time.monotonic() + 6.0
+    while time.monotonic() < deadline:
+        time.sleep(0.2)
+        created = _mtp_item_in_folder(parent, name)
+        if created is not None:
+            try:
+                if created.IsFolder:
+                    return created.GetFolder
+            except Exception:
+                pass
+    raise PhoneImportError(f"手机上创建字幕文件夹超时：{name}")
+
+
+def _upload_mtp(
+    segments: list[str],
+    local_root: Path,
+    files: list[Path],
+    progress: Callable[[dict], None],
+    cancelled: Callable[[], bool],
+) -> int:
+    with _mtp_shell() as shell_app:
+        import pythoncom
+        from win32com.shell import shell as shell32
+
+        folder, _ = _mtp_resolve(shell_app, segments)
+        if folder is None:
+            raise PhoneImportError("请重新选择手机里的作品文件夹。")
+        for index, path in enumerate(files):
+            _check_cancel(cancelled)
+            relative = path.relative_to(local_root)
+            parts = list(relative.parts)
+            _report(
+                progress,
+                phase="uploading",
+                filesTotal=len(files),
+                filesDone=index,
+                currentFile=path.name,
+                message=f"正在回传字幕（{index + 1}/{len(files)}）：{path.name}",
+            )
+            target = _mtp_ensure_subfolder(folder, "字幕")
+            for part in parts[:-1]:
+                target = _mtp_ensure_subfolder(target, part)
+            try:
+                destination_pidl = shell32.SHGetIDListFromObject(target)
+                destination_item = shell32.SHCreateItemFromIDList(destination_pidl, shell32.IID_IShellItem)
+                source_item = shell32.SHCreateItemFromParsingName(str(path), None, shell32.IID_IShellItem)
+                operation = pythoncom.CoCreateInstance(
+                    shell32.CLSID_FileOperation,
+                    None,
+                    pythoncom.CLSCTX_ALL,
+                    shell32.IID_IFileOperation,
+                )
+                operation.SetOperationFlags(_FILE_OPERATION_FLAGS)
+                operation.CopyItem(source_item, destination_item, None)
+                operation.PerformOperations()
+                if operation.GetAnyOperationsAborted():
+                    raise PhoneImportError("Windows 中止了字幕复制。")
+            except PhoneImportError:
+                raise
+            except Exception as error:
+                raise PhoneImportError(f"回传字幕失败（{path.name}）：{error}") from error
+            _report(progress, filesDone=index + 1)
+        return len(files)
+
+
+def _upload_adb(
+    segments: list[str],
+    local_root: Path,
+    files: list[Path],
+    progress: Callable[[dict], None],
+    cancelled: Callable[[], bool],
+) -> int:
+    adb = _adb_require()
+    if len(segments) < 2:
+        raise PhoneImportError("手机文件夹路径无效。")
+    devices, unauthorized = _adb_authorized_devices()
+    serial = segments[0]
+    if serial not in {device for device, _ in devices}:
+        raise PhoneImportError(_adb_need_device_message(unauthorized))
+    remote_work = _adb_root(segments)
+    for index, path in enumerate(files):
+        _check_cancel(cancelled)
+        relative = path.relative_to(local_root).as_posix()
+        remote_file = f"{remote_work}/字幕/{relative}"
+        remote_parent = remote_file.rsplit("/", 1)[0]
+        _report(
+            progress,
+            phase="uploading",
+            filesTotal=len(files),
+            filesDone=index,
+            currentFile=path.name,
+            message=f"正在回传字幕（{index + 1}/{len(files)}）：{path.name}",
+        )
+        made = _adb_run(["-s", serial, "shell", "mkdir -p " + shlex.quote(remote_parent)], timeout=20.0)
+        if made.returncode != 0:
+            detail = made.stderr.decode("utf-8", "replace").strip()
+            raise PhoneImportError(f"无法在手机上创建字幕文件夹：{detail or 'ADB 返回错误'}")
+        pushed = _adb_run(["-s", serial, "push", str(path), remote_file], timeout=30.0)
+        if pushed.returncode != 0:
+            detail = pushed.stderr.decode("utf-8", "replace").strip()
+            raise PhoneImportError(f"回传字幕失败（{path.name}）：{detail or 'ADB 返回错误'}")
+        _report(progress, filesDone=index + 1)
+    return len(files)
+
+
+def upload_lrc(
+    method: str,
+    segments: list[str],
+    local_root: Path,
+    progress: Callable[[dict], None],
+    cancelled: Callable[[], bool],
+) -> int:
+    """Copy generated .lrc files into the selected phone work's 字幕 folder."""
+    if not local_root.is_dir():
+        raise PhoneImportError("电脑副本里还没有「字幕」文件夹。")
+    files = sorted(
+        path for path in local_root.rglob("*")
+        if path.is_file() and path.suffix.lower() == ".lrc"
+    )
+    if not files:
+        raise PhoneImportError("没有找到可回传的 LRC 字幕文件。")
+    if method == "mtp":
+        return _upload_mtp(segments, local_root, files, progress, cancelled)
+    if method == "adb":
+        return _upload_adb(segments, local_root, files, progress, cancelled)
     raise PhoneImportError("不支持的手机导入方式。")
 
 

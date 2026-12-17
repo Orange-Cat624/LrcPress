@@ -631,7 +631,11 @@ body[data-state="done"] .statusline__left i { background: #8aa072; }
 .phone__progress-track i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--orange); transition: width 0.25s ease; }
 .phone__progress-detail { color: var(--paper-muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 .phone__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.phone__foot-note { color: var(--paper-muted); font-size: 10px; line-height: 1.45; }
+.phone-return { display: flex; align-items: flex-start; gap: 7px; color: var(--paper-muted); font-size: 10px; line-height: 1.4; cursor: pointer; }
+.phone-return input { flex: 0 0 auto; margin: 1px 0 0; accent-color: var(--orange); cursor: pointer; }
+.phone-return input:disabled { cursor: not-allowed; opacity: 0.5; }
+.phone-return strong { display: block; color: var(--paper-ink); font-size: 10.5px; font-weight: 600; }
+.phone-return small { display: block; margin-top: 1px; font-size: 9.5px; line-height: 1.4; }
 .phone__cancel { flex: 0 0 auto; min-height: 35px; padding: 6px 13px; border-radius: 10px; font-size: 11px; }
 .phone__cancel:disabled { opacity: 0.55; cursor: not-allowed; }
 
