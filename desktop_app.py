@@ -321,6 +321,91 @@ class Api:
             "preview": [file.name for file in files[:3]],
         }
 
+    # ---------- unified source browser (This PC + USB phone) ----------
+    def local_roots(self) -> dict:
+        """List Windows drives for LrcPress's own This PC view."""
+        if os.name != "nt":
+            return {"ok": True, "entries": [{"name": "/", "path": "/", "detail": "本机磁盘"}]}
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            mask = int(kernel32.GetLogicalDrives())
+            entries: list[dict[str, str]] = []
+            for index in range(26):
+                if not mask & (1 << index):
+                    continue
+                letter = chr(ord("A") + index)
+                root = f"{letter}:\\"
+                try:
+                    if not Path(root).exists():
+                        continue
+                    drive_type = int(kernel32.GetDriveTypeW(root))
+                    if drive_type == 1:
+                        continue
+                    label_buffer = ctypes.create_unicode_buffer(261)
+                    has_label = kernel32.GetVolumeInformationW(
+                        root, label_buffer, len(label_buffer), None, None, None, None, 0
+                    )
+                    label = label_buffer.value.strip() if has_label else ""
+                    if label:
+                        name = f"{label} ({letter}:)"
+                    elif drive_type == 5:
+                        name = f"CD 驱动器 ({letter}:)"
+                    else:
+                        name = f"本地磁盘 ({letter}:)"
+                    detail = "本机磁盘"
+                    try:
+                        usage = shutil.disk_usage(root)
+                        detail = (
+                            f"{usage.free / 1024 ** 3:.1f} GB 可用，"
+                            f"共 {usage.total / 1024 ** 3:.1f} GB"
+                        )
+                    except OSError:
+                        if drive_type == 5:
+                            detail = "光驱"
+                    entries.append({"name": name, "path": root, "detail": detail})
+                except OSError:
+                    continue
+            return {"ok": True, "entries": entries}
+        except Exception as error:
+            return {"ok": False, "error": f"无法读取本机磁盘：{error}"}
+
+    def local_list(self, folder: str) -> dict:
+        """List subfolders for the local-disk branch of the source browser."""
+        try:
+            path = Path(str(folder or "")).resolve()
+            if not path.is_dir():
+                return {"ok": False, "error": "这个本机文件夹不存在，或者已经移动了。"}
+            import stat as stat_module
+            entries: list[dict[str, str]] = []
+            with os.scandir(path) as iterator:
+                for entry in iterator:
+                    try:
+                        if not entry.is_dir() or entry.name.startswith("."):
+                            continue
+                        if os.name == "nt":
+                            try:
+                                attributes = entry.stat(follow_symlinks=False).st_file_attributes
+                                hidden = stat_module.FILE_ATTRIBUTE_HIDDEN | stat_module.FILE_ATTRIBUTE_SYSTEM
+                                if attributes & hidden:
+                                    continue
+                            except (AttributeError, OSError):
+                                pass
+                        entries.append({"name": entry.name, "path": str(Path(entry.path))})
+                    except OSError:
+                        continue
+            entries.sort(key=lambda entry: entry["name"].casefold())
+            return {
+                "ok": True,
+                "path": str(path),
+                "name": path.name or path.anchor or str(path),
+                "entries": entries,
+                "parent": str(path.parent) if path.parent != path else None,
+                "canPick": True,
+            }
+        except OSError as error:
+            return {"ok": False, "error": f"无法读取这个本机文件夹：{error}"}
+
     # ---------- phone import (MTP default, ADB advanced) ----------
     def phone_list(self, method: str = "mtp", segments: list[str] | None = None) -> dict:
         if isinstance(segments, str):
@@ -605,6 +690,29 @@ class Api:
                 except Exception as error:
                     upload_error = str(error) or "无法把字幕写回手机。"
                     self._append_log(f"回传手机失败：{upload_error}")
+            result_snapshot = None
+            local_cleanup_ok = None
+            cleanup_error = ""
+            if (
+                return_code == 0
+                and not self._cancel_requested
+                and not upload_error
+                and return_target is not None
+                and self._last_folder is not None
+            ):
+                try:
+                    result_snapshot = self._compute_result_counts(
+                        self._last_folder, self._last_only_mp3, self._last_dedupe
+                    )
+                    shutil.rmtree(self._last_folder)
+                    local_cleanup_ok = True
+                    self._append_log("已清理电脑上的临时音频副本。")
+                except Exception as error:
+                    local_cleanup_ok = False
+                    cleanup_error = str(error) or "无法清理临时音频副本。"
+                    self._append_log(f"清理临时副本失败：{cleanup_error}")
+                if local_cleanup_ok:
+                    self._phone_return_target = None
             with self._lock:
                 cancelled = self._cancel_requested
                 error_text = ""
@@ -613,7 +721,9 @@ class Api:
                     error_text = "任务已取消。"
                 elif return_code == 0:
                     final_state = "done"
-                    if self._last_folder is not None:
+                    if result_snapshot is not None:
+                        self._state["result"] = result_snapshot
+                    elif self._last_folder is not None:
                         try:
                             self._state["result"] = self._compute_result_counts(
                                 self._last_folder, self._last_only_mp3, self._last_dedupe
@@ -626,6 +736,9 @@ class Api:
                             result["phoneUpload"] = {"ok": False, "error": upload_error}
                         else:
                             result["phoneUpload"] = {"ok": True, "fileCount": upload_count}
+                            result["localCopyCleaned"] = bool(local_cleanup_ok)
+                            if not local_cleanup_ok:
+                                result["localCleanupError"] = cleanup_error
                         self._state["result"] = result
                         if not upload_error:
                             self._state.update(

@@ -580,11 +580,7 @@ body[data-state="done"] .statusline__left i { background: #8aa072; }
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
 }
 
-/* USB phone import */
-.source-alt { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 11px; }
-.source-alt__link { font-size: 11px; }
-.source-alt__note { color: var(--muted-2); font-size: 10px; letter-spacing: 0.035em; }
-
+/* Source browser: This PC + USB phone */
 .phone-modal { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 28px); padding: 0; overflow: hidden; }
 .phone { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 28px); padding: 22px 26px 18px; overflow: auto; background: var(--paper); color: var(--paper-ink); }
 .phone__head .modal__kicker { margin-bottom: 6px; }
@@ -599,6 +595,7 @@ body[data-state="done"] .statusline__left i { background: #8aa072; }
 .phone-mode:disabled { opacity: 0.5; cursor: not-allowed; }
 .phone__instructions { max-height: 170px; overflow: auto; padding: 10px 12px; border: 1px solid rgba(109, 79, 128, 0.14); border-radius: 12px; background: rgba(238, 228, 240, 0.53); color: var(--paper-muted); font-size: 10.8px; line-height: 1.5; }
 .phone__instructions > strong { display: block; margin-bottom: 3px; color: var(--paper-ink); font-size: 11.2px; }
+.phone__instructions p { margin: 3px 0; }
 .phone-steps { margin: 0; padding-left: 17px; }
 .phone-steps li { margin: 2px 0; }
 .phone-steps b { color: var(--paper-ink); font-weight: 600; }
@@ -631,11 +628,7 @@ body[data-state="done"] .statusline__left i { background: #8aa072; }
 .phone__progress-track i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--orange); transition: width 0.25s ease; }
 .phone__progress-detail { color: var(--paper-muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 .phone__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.phone-return { display: flex; align-items: flex-start; gap: 7px; color: var(--paper-muted); font-size: 10px; line-height: 1.4; cursor: pointer; }
-.phone-return input { flex: 0 0 auto; margin: 1px 0 0; accent-color: var(--orange); cursor: pointer; }
-.phone-return input:disabled { cursor: not-allowed; opacity: 0.5; }
-.phone-return strong { display: block; color: var(--paper-ink); font-size: 10.5px; font-weight: 600; }
-.phone-return small { display: block; margin-top: 1px; font-size: 9.5px; line-height: 1.4; }
+.phone__foot-note { flex: 1 1 auto; color: var(--paper-muted); font-size: 10px; line-height: 1.45; }
 .phone__cancel { flex: 0 0 auto; min-height: 35px; padding: 6px 13px; border-radius: 10px; font-size: 11px; }
 .phone__cancel:disabled { opacity: 0.55; cursor: not-allowed; }
 

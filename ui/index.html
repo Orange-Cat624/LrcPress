@@ -52,17 +52,12 @@
               <span class="source-picker__body">
                 <span class="source-picker__label">作品文件夹</span>
                 <span class="source-picker__title">选择一部作品</span>
-                <span class="source-picker__hint">MP3 · WAV · FLAC · 自动递归子文件夹</span>
+                <span class="source-picker__hint">MP3 · WAV · FLAC · 本机磁盘 / USB 手机</span>
               </span>
               <span class="source-picker__action">浏览
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11M11 5.5 15.5 10 11 14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </span>
             </button>
-
-            <div class="source-alt">
-              <button class="link-btn link-btn--light source-alt__link" id="pickPhoneBtn" type="button">从 USB 手机导入</button>
-              <span class="source-alt__note">MTP 文件传输（推荐）· ADB 调试（高级）</span>
-            </div>
 
             <div class="source-card" id="projectLoaded" hidden>
               <div class="source-card__top">
@@ -265,14 +260,14 @@
   <dialog class="modal phone-modal" id="phoneDialog" aria-labelledby="phoneTitle">
     <div class="phone">
       <div class="phone__head">
-        <div class="modal__kicker">USB IMPORT / 从手机导入</div>
-        <h2 id="phoneTitle">把手机里的作品接过来。</h2>
-        <p>把音频复制到电脑后照常生成字幕。手机里的音频原文件不会被修改；生成后可直接把字幕写回手机。</p>
+        <div class="modal__kicker">THIS PC / 选择作品文件夹</div>
+        <h2 id="phoneTitle">选择作品文件夹。</h2>
+        <p>从本机磁盘或 USB 手机里选择。选手机作品后，音频会临时复制到电脑供 WhisperJAV 处理，生成成功再把字幕写回手机原作品。</p>
       </div>
 
-      <div class="phone-modes" role="tablist" aria-label="手机连接方式">
-        <button class="phone-mode is-active" id="phoneModeMtp" type="button" role="tab" aria-selected="true" data-phone-method="mtp">USB 文件传输 <small>推荐</small></button>
-        <button class="phone-mode" id="phoneModeAdb" type="button" role="tab" aria-selected="false" data-phone-method="adb">ADB 调试 <small>高级</small></button>
+      <div class="phone-modes" role="tablist" aria-label="位置">
+        <button class="phone-mode is-active" id="phoneModePc" type="button" role="tab" aria-selected="true" data-browser-tab="pc">此电脑 <small>本机 + USB 手机</small></button>
+        <button class="phone-mode" id="phoneModeAdb" type="button" role="tab" aria-selected="false" data-browser-tab="adb">ADB 调试 <small>高级</small></button>
       </div>
 
       <div class="phone__instructions" id="phoneInstructions"></div>
@@ -284,13 +279,13 @@
       </div>
 
       <div class="phone__filter-row">
-        <input class="phone__filter" id="phoneFilter" type="search" placeholder="筛选当前文件夹，例如 ASMR 或作品名" autocomplete="off" spellcheck="false" aria-label="筛选手机文件夹">
-        <button class="phone__import-btn" id="phoneImportBtn" type="button" disabled>导入这个文件夹</button>
+        <input class="phone__filter" id="phoneFilter" type="search" placeholder="筛选当前文件夹，例如磁盘、ASMR 或作品名" autocomplete="off" spellcheck="false" aria-label="筛选文件夹">
+        <button class="phone__import-btn" id="phoneImportBtn" type="button" disabled>选择这个文件夹</button>
       </div>
 
       <div class="phone__status" id="phoneStatus" role="status"></div>
       <div class="phone__error" id="phoneError" hidden></div>
-      <div class="phone__list" id="phoneList" role="listbox" aria-label="手机文件夹"></div>
+      <div class="phone__list" id="phoneList" role="listbox" aria-label="文件夹"></div>
 
       <div class="phone__progress" id="phoneProgress" hidden>
         <div class="phone__progress-title" id="phoneProgressTitle"></div>
@@ -299,13 +294,7 @@
       </div>
 
       <div class="phone__foot">
-        <label class="phone-return" title="只读取手机音频；完成后把生成的 LRC 写入手机原作品的「字幕」文件夹。">
-          <input id="phoneReturnToggle" type="checkbox" checked>
-          <span>
-            <strong>完成后把字幕写回手机</strong>
-            <small>保留电脑副本；同名 LRC 会更新到手机原作品的「字幕」文件夹</small>
-          </span>
-        </label>
+        <span class="phone__foot-note">手机作品会临时复制到电脑；成功后把 LRC 写回手机「字幕」，并清理临时音频副本。</span>
         <div class="phone__foot-actions">
           <button class="quiet-btn phone__cancel" id="phoneCancelBtn" type="button">关闭</button>
         </div>
