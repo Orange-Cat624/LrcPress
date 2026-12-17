@@ -416,6 +416,7 @@ CREDITS.md              致谢名单
 - 实测环境：Windows 11 中文界面，150% 缩放，RTX 4060 Laptop GPU 8GB，WhisperJAV 1.10.4，pywebview 6.2.1，Python 3.13。
 - 实测样本：一条 90 秒片段（9 条日文、12 条中文、12 行 LRC）、一条完整 453.7 秒音频（57 行 LRC）；用户也实测了一部多章节作品的整批处理，结果正常。
 - 默认 `balanced` 模式已验证；`fidelity` 模式也用 30 秒音频实测通过（FireRedVAD 切分 → OpenAI Whisper large-v2 听写 → DeepSeek 翻译 → 3 行 LRC → 自动清理），但尚未用它跑完整作品，耗时/显存占用会高于 Balanced。
+- 一键安装器已在本机现有安装目录实际跑通：下载最新源码、识别已有 WhisperJAV / pywebview、检查模型、创建快捷方式，退出码 0。全新电脑上通过官方安装器静默安装 WhisperJAV 的路径尚未在另一台干净机器上复测；如果受网络或权限限制，请使用上面的手动安装方法。
 - 语音识别可能漏掉耳语、喘息、音效或认错词；自动翻译也会有误。正式使用前请抽听校对。
 - 界面目前只接 DeepSeek 作为翻译服务；其他服务可通过命令行使用 WhisperJAV 支持的 provider，但未在本项目逐项验证。
 - 本项目提供源码启动方式，没有打包成独立 `.exe` 安装包。
