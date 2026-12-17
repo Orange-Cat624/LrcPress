@@ -67,7 +67,7 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 
 1. 打开 WhisperJAV 的官方发布页：<https://github.com/meizhong986/WhisperJAV/releases/tag/v1.10.4>。
 2. 下载 `WhisperJAV-1.10.4-Windows-x86_64.exe`（大约 350 MB）并运行。
-3. 建议安装到没有空格的短路径，例如 `C:\Tools\WhisperJAV` 或 `D:\App\WhisperJAV`。请记住你的安装目录。
+3. 建议安装到没有空格的短路径，例如 `C:\Tools\WhisperJAV`，或者放在本项目的 `runtime\WhisperJAV`（本机就是这样管理；`runtime\` 已被 `.gitignore` 忽略）。请记住你的安装目录。
 4. 首次安装会下载 PyTorch、CUDA 运行库、FFmpeg 等依赖，需要联网并等待一段时间。官方发布页和项目 README 有它自己的安装说明；如果安装器网络失败，优先按照 WhisperJAV 的官方说明处理。
 5. 安装完成后，在 PowerShell 中把安装目录记到一个变量，并执行自检：
 

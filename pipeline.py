@@ -37,7 +37,7 @@ def _default_install() -> Path:
     for candidate in (exe_parent, exe_parent.parent):
         if (candidate / "Scripts" / "whisperjav.exe").is_file():
             return candidate
-    return Path(r"D:\App\WhisperJAV")
+    return Path(r"D:\LrcPress\runtime\WhisperJAV")
 
 
 DEFAULT_INSTALL = _default_install()

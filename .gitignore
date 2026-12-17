@@ -3,6 +3,7 @@
 *.key
 
 # Runtime logs, old-LRC backups and Python caches
+/runtime/
 /logs/
 __pycache__/
 *.py[cod]
