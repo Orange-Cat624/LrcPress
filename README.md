@@ -71,7 +71,7 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 # 只安装 Balanced 所需模型，少下载约 3.1GB；以后使用 Fidelity 时首次会自动补齐
 powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1 -SkipFidelityModels
 # 安装到指定目录
-powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1 -InstallDir D:\LrcPress
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1 -InstallDir D:\projects\LrcPress
 ```
 
 如果一键安装器因为网络、权限或其它原因无法使用，下面保留了完整的手动安装方法。
@@ -232,11 +232,11 @@ WhisperJAV 还有 `fast`、`faster`、`transformers`、`qwen` 等模式，本工
 如果不想占用 C 盘，可以关闭 LrcPress 和 WhisperJAV，把这两个缓存目录移到其他盘，再在原位置创建指向新位置的**目录联接（junction）**。例如：
 
 ```powershell
-New-Item -ItemType Junction -Path "$env:USERPROFILE\.cache\huggingface" -Target 'D:\LrcPress\runtime\models\huggingface'
-New-Item -ItemType Junction -Path "$env:USERPROFILE\.cache\whisper" -Target 'D:\LrcPress\runtime\models\whisper'
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.cache\huggingface" -Target 'D:\projects\LrcPress\runtime\models\huggingface'
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.cache\whisper" -Target 'D:\projects\LrcPress\runtime\models\whisper'
 ```
 
-移动后建议重新运行一次 `whisperjav --check` 并打开 LrcPress，确认模型仍显示「已就绪」。在本项目的维护机上，实际模型已经放在 `D:\LrcPress\runtime\models\` 下的 `huggingface\` 和 `whisper\` 里，C 盘的这两个路径只是 junction，程序仍然按默认路径读取。
+移动后建议重新运行一次 `whisperjav --check` 并打开 LrcPress，确认模型仍显示「已就绪」。在本项目的维护机上，实际模型已经放在 `D:\projects\LrcPress\runtime\models\` 下的 `huggingface\` 和 `whisper\` 里，C 盘的这两个路径只是 junction，程序仍然按默认路径读取。
 
 ### 第 6 步：生成字幕
 
