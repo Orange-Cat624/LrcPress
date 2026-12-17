@@ -1,0 +1,4 @@
+# Tested with pywebview 6.2.1 on Windows 11.
+# The WhisperJAV 1.10.4 Python environment already provides pywebview;
+# install this only if "import webview" fails in that environment.
+pywebview>=6.2,<7

@@ -1,0 +1,471 @@
+"""幕读 · 字幕工坊 — the desktop companion for LrcHud.
+
+SPDX-License-Identifier: GPL-3.0-only
+
+A pywebview front end over pipeline.py. All audio processing stays in the
+WhisperJAV virtual environment; the webview only renders local UI and calls
+the methods on Api below.
+"""
+from __future__ import annotations
+
+import importlib.metadata
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import webview
+
+ROOT = Path(__file__).resolve().parent
+UI_INDEX = ROOT / "ui" / "index.html"
+ICON_PATH = ROOT / "ui" / "app.ico"
+KEY_PATH = ROOT / "config" / "deepseek.key"
+PIPELINE = ROOT / "pipeline.py"
+sys.path.insert(0, str(ROOT))
+import pipeline  # noqa: E402  (same directory as this launcher)
+
+PYTHON = Path(sys.executable).with_name("python.exe")
+if not PYTHON.exists():
+    PYTHON = Path(sys.executable)
+
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+try:
+    WHISPERJAV_VERSION = importlib.metadata.version("whisperjav")
+except Exception:
+    WHISPERJAV_VERSION = "1.10.4"
+
+_HF_HUB = Path.home() / ".cache" / "huggingface" / "hub"
+_LARGE_V2 = _HF_HUB / "models--Systran--faster-whisper-large-v2"
+
+
+def _model_ready() -> bool:
+    snapshots = _LARGE_V2 / "snapshots"
+    try:
+        return any(path.is_file() and path.stat().st_size > 1_000_000_000
+                   for path in snapshots.glob("*/model.bin"))
+    except OSError:
+        return False
+
+
+def _detect_gpu() -> str:
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            stderr=subprocess.DEVNULL, text=True, timeout=4,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        first = next((line for line in out.splitlines() if line.strip()), "")
+        if first:
+            name, _, memory = first.rpartition(",")
+            if name.strip():
+                gb = round(float(memory) / 1024) if memory.strip().replace(".", "", 1).isdigit() else 0
+                return f"{name.strip()} · {gb} GB" if gb else name.strip()
+    except Exception:
+        pass
+    return "本机处理"
+
+
+GPU_LABEL = _detect_gpu()
+
+
+def _registry_proxy() -> str | None:
+    """Return the Windows user proxy URL, if Internet Settings has one."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
+            try:
+                enabled = int(winreg.QueryValueEx(key, "ProxyEnable")[0])
+            except OSError:
+                enabled = 0
+            if not enabled:
+                return None
+            try:
+                server = str(winreg.QueryValueEx(key, "ProxyServer")[0]).strip()
+            except OSError:
+                return None
+            if not server:
+                return None
+            if "=" in server:
+                parts = dict(part.split("=", 1) for part in server.split(";") if "=" in part)
+                server = parts.get("https") or parts.get("http") or server
+            if not server:
+                return None
+            if "://" not in server:
+                server = "http://" + server
+            return server
+    except Exception:
+        return None
+
+
+class Api:
+    def __init__(self) -> None:
+        # Keep every non-method attribute private: pywebview recursively
+        # introspects public attributes of js_api, and a public Window would
+        # send it through the native accessibility object forever.
+        self._window = None
+        self._lock = threading.Lock()
+        self._proc = None
+        self._worker = None
+        self._cancel_requested = False
+        self._active_key = ""
+        self._log_lines: list[str] = []
+        self._started_monotonic = 0.0
+        self._saw_complete = False
+        self._last_folder: Path | None = None
+        self._last_only_mp3 = False
+        self._last_dedupe = False
+        self._state = {
+            "state": "idle",
+            "stage": 1,
+            "stageTitle": "听写日文",
+            "stageDetail": "",
+            "elapsedSec": 0,
+            "result": {"audio": 0, "lrcCount": 0, "lrcLines": 0, "lrcFolder": "", "lrcPaths": []},
+            "error": "",
+        }
+
+    # ---------- helpers ----------
+    @staticmethod
+    def _read_key() -> str:
+        try:
+            value = KEY_PATH.read_text(encoding="utf-8").strip()
+            if value:
+                return value
+        except OSError:
+            pass
+        return os.environ.get("DEEPSEEK_API_KEY", "").strip()
+
+    @staticmethod
+    def _sanitize(text: str, key: str) -> str:
+        text = re.sub(r"\x1b\[[0-9;]*[mK]", "", text)
+        if key:
+            text = text.replace(key, "***")
+        return text
+
+    def _compute_result_counts(self, folder: Path, only_mp3: bool, dedupe: bool) -> dict:
+        """Count the final LRC deliverables in the subtitle folder."""
+        files = pipeline.discover_audio(folder, {".mp3"} if only_mp3 else set())
+        if dedupe:
+            groups: dict[str, list[Path]] = {}
+            for file in files:
+                groups.setdefault(file.stem.casefold(), []).append(file)
+            files = [sorted(group, key=lambda path: (pipeline.EXTENSION_PRIORITY.get(path.suffix.lower(), 99), str(path).casefold()))[0]
+                     for group in groups.values()]
+        lrc_lines = 0
+        lrc_paths: list[str] = []
+        for audio in files:
+            lrc_path = pipeline.lrc_path_for(folder, audio)
+            if lrc_path.exists():
+                lrc_lines += pipeline.count_lrc_lines(lrc_path)
+                lrc_paths.append(str(lrc_path))
+        return {
+            "audio": len(files),
+            "lrcCount": len(lrc_paths),
+            "lrcLines": lrc_lines,
+            "lrcFolder": str(folder / pipeline.LRC_FOLDER_NAME),
+            "lrcPaths": lrc_paths,
+        }
+
+    def _append_log(self, line: str) -> None:
+        line = self._sanitize(line, self._active_key)
+        with self._lock:
+            self._log_lines.append(line)
+            if len(self._log_lines) > 600:
+                self._log_lines = self._log_lines[-600:]
+            if "=== 1/3" in line:
+                self._state.update(stage=1, stageTitle="听写日文",
+                                   stageDetail="WhisperJAV 正在本机分析音频，请让它安静地听完。")
+            elif "=== 2/3" in line:
+                self._state.update(stage=2, stageTitle="翻译成中文",
+                                   stageDetail="DeepSeek 正在逐句推敲语气与停顿。")
+            elif "=== 3/3" in line:
+                self._state.update(stage=3, stageTitle="写入 LRC",
+                                   stageDetail="正在把中文与时间轴整理成幕读可读的字幕。")
+            elif "Semantic scene detection complete" in line:
+                self._state.update(stage=1, stageTitle="听写日文",
+                                   stageDetail="已经找到主要语音段落，正在准备听写。")
+            elif "Initializing ASR model" in line:
+                self._state.update(stage=1, stageTitle="听写日文",
+                                   stageDetail="正在把 large-v2 模型载入显卡。")
+            elif "Extracting the audio" in line or "Audio ready:" in line:
+                self._state.update(stage=1, stageTitle="听写日文",
+                                   stageDetail="正在整理音频与时间轴。")
+            elif "TRANSLATION COMPLETE" in line:
+                self._state.update(stage=3, stageTitle="写入 LRC",
+                                   stageDetail="翻译已经完成，正在落成 LRC 文件。")
+            elif "[已有 LRC，跳过]" in line or "[迁移旧 LRC]" in line:
+                self._state.update(stage=3, stageTitle="整理字幕文件夹",
+                                   stageDetail="已经有可用的 LRC，正在清理旧位置的中间文件。")
+            elif "[已删除中间文件]" in line:
+                self._state.update(stage=3, stageTitle="整理字幕文件夹",
+                                   stageDetail="LRC 已经放好，正在删除中间文件。")
+            elif "Download file" in line or "Downloading" in line or "download" in line.lower() and "model" in line.lower():
+                self._state.update(stage=1, stageTitle="准备模型",
+                                   stageDetail="正在准备语音识别模型，首次使用只需下载一次。")
+            if "全部完成" in line:
+                self._saw_complete = True
+
+    def _build_env(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env.setdefault("WHISPERJAV_HOME", str(Path(sys.executable).resolve().parent))
+        key = self._active_key or self._read_key()
+        env["DEEPSEEK_API_KEY"] = key
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUNBUFFERED"] = "1"
+        # DeepSeek is reachable directly here; routing it through the current
+        # VPN node produced TLS EOFs. Keep the bypass in the child environment.
+        exclude = [part.strip() for part in (env.get("NO_PROXY") or env.get("no_proxy") or "").split(",") if part.strip()]
+        for host in ("api.deepseek.com", "localhost", "127.0.0.1"):
+            if host not in exclude:
+                exclude.append(host)
+        env["NO_PROXY"] = ",".join(exclude)
+        env["no_proxy"] = env["NO_PROXY"]
+        env["HF_HUB_DISABLE_XET"] = "1"
+        env["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+        if _model_ready():
+            env["HF_HUB_OFFLINE"] = "1"
+        proxy = _registry_proxy()
+        if proxy:
+            env["HTTP_PROXY"] = proxy
+            env["HTTPS_PROXY"] = proxy
+        return env
+
+    # ---------- called from the page ----------
+    def get_initial_state(self) -> dict:
+        return {
+            "hasKey": bool(self._read_key()),
+            "modelReady": _model_ready(),
+            "version": WHISPERJAV_VERSION,
+            "gpu": GPU_LABEL,
+        }
+
+    def choose_folder(self) -> dict:
+        if self._window is None:
+            return {"ok": False, "error": "窗口尚未准备好。"}
+        try:
+            result = self._window.create_file_dialog(webview.FOLDER_DIALOG, allow_multiple=False)
+        except Exception as error:
+            return {"ok": False, "error": f"打开文件夹选择器失败：{error}"}
+        if not result:
+            return {"cancelled": True}
+        chosen = result[0] if isinstance(result, (tuple, list)) else result
+        return self.scan_folder(str(chosen))
+
+    def scan_folder(self, folder: str) -> dict:
+        path = Path(folder)
+        if not path.exists() or not path.is_dir():
+            return {"ok": False, "error": "这个作品文件夹不存在，或者已经移动了。"}
+        try:
+            files = pipeline.discover_audio(path, set())
+        except Exception as error:
+            return {"ok": False, "error": f"读取文件夹失败：{error}"}
+        if not files:
+            return {"ok": False, "error": "这个文件夹里没有找到支持的音频文件（MP3、WAV、FLAC 等）。"}
+        formats = sorted({file.suffix.lower().lstrip(".") for file in files})
+        return {
+            "ok": True,
+            "path": str(path.resolve()),
+            "name": path.name or str(path),
+            "audioCount": len(files),
+            "stemCount": len({file.stem.casefold() for file in files}),
+            "formats": formats,
+            "preview": [file.name for file in files[:3]],
+        }
+
+    def save_api_key(self, key: str) -> dict:
+        clean = str(key or "").strip()
+        if not clean:
+            return {"ok": False, "error": "Key 不能为空。"}
+        try:
+            KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
+            KEY_PATH.write_text(clean, encoding="utf-8")
+            return {"ok": True}
+        except Exception as error:
+            return {"ok": False, "error": f"保存 Key 失败：{error}"}
+
+    def start_run(self, config: dict) -> dict:
+        if self._window is None:
+            return {"ok": False, "error": "窗口尚未准备好。"}
+        config = config or {}
+        folder = str(config.get("folder") or "").strip()
+        path = Path(folder)
+        if not path.exists() or not path.is_dir():
+            return {"ok": False, "error": "作品文件夹不存在，请重新选择。"}
+        key = self._read_key()
+        if not key:
+            return {"ok": False, "error": "还没有设置 DeepSeek API Key。"}
+        with self._lock:
+            if self._proc is not None and self._proc.poll() is None:
+                return {"ok": False, "error": "已经有一项任务在制作中。"}
+            self._active_key = key
+            self._cancel_requested = False
+            self._log_lines = []
+            self._saw_complete = False
+            self._started_monotonic = time.monotonic()
+            self._state = {
+                "state": "running",
+                "stage": 1,
+                "stageTitle": "听写日文",
+                "stageDetail": "WhisperJAV 正在本机分析音频，请让它安静地听完。",
+                "elapsedSec": 0,
+                "result": {"audio": 0, "lrcCount": 0, "lrcLines": 0, "lrcFolder": "", "lrcPaths": []},
+                "error": "",
+            }
+            command = [str(PYTHON), str(PIPELINE), str(path), "--yes"]
+            if config.get("dedupe"):
+                command.append("--dedupe-same-name")
+            if config.get("only_mp3"):
+                command += ["--only-ext", "mp3"]
+            env = self._build_env()
+            self._last_folder = path
+            self._last_only_mp3 = bool(config.get("only_mp3"))
+            self._last_dedupe = bool(config.get("dedupe"))
+            self._worker = threading.Thread(target=self._run_worker, args=(command, env), daemon=True)
+            self._worker.start()
+        return {"ok": True}
+
+    def _run_worker(self, command: list[str], env: dict[str, str]) -> None:
+        proc = None
+        try:
+            proc = subprocess.Popen(
+                command, cwd=str(ROOT), env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
+                creationflags=CREATE_NO_WINDOW,
+            )
+            with self._lock:
+                self._proc = proc
+                cancelled_already = self._cancel_requested
+            if cancelled_already and proc.poll() is None:
+                self._kill_tree(proc.pid)
+            assert proc.stdout is not None
+            for raw_line in iter(proc.stdout.readline, ""):
+                line = raw_line.rstrip("\r\n")
+                if line.strip():
+                    self._append_log(line)
+            return_code = proc.wait()
+            with self._lock:
+                cancelled = self._cancel_requested
+                error_text = ""
+                if cancelled:
+                    final_state = "cancelled"
+                    error_text = "任务已取消。"
+                elif return_code == 0:
+                    final_state = "done"
+                    if self._last_folder is not None:
+                        try:
+                            self._state["result"] = self._compute_result_counts(
+                                self._last_folder, self._last_only_mp3, self._last_dedupe
+                            )
+                        except Exception:
+                            pass
+                else:
+                    final_state = "error"
+                    error_text = f"字幕流水线退出码 {return_code}"
+                self._state.update(state=final_state, error=error_text)
+                self._state["elapsedSec"] = round(time.monotonic() - self._started_monotonic, 1)
+                self._proc = None
+        except Exception as error:
+            with self._lock:
+                self._state.update(state="error", error=f"制作进程异常：{error}")
+                self._proc = None
+        finally:
+            try:
+                if proc is not None and proc.stdout is not None:
+                    proc.stdout.close()
+            except Exception:
+                pass
+
+    @staticmethod
+    def _kill_tree(pid: int) -> None:
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=10, creationflags=CREATE_NO_WINDOW,
+            )
+        except Exception:
+            try:
+                os.kill(pid, 9)
+            except Exception:
+                pass
+
+    def get_run_state(self) -> dict:
+        with self._lock:
+            state = dict(self._state)
+            if state["state"] == "running" and self._started_monotonic:
+                state["elapsedSec"] = round(time.monotonic() - self._started_monotonic, 1)
+            state["logs"] = list(self._log_lines[-260:])
+            state["result"] = dict(self._state.get("result", {}))
+            return state
+
+    def cancel_run(self) -> dict:
+        with self._lock:
+            self._cancel_requested = True
+            proc = self._proc
+        if proc is not None and proc.poll() is None:
+            self._kill_tree(proc.pid)
+        return {"ok": True}
+
+    def open_folder(self, folder: str) -> dict:
+        try:
+            path = Path(folder)
+            if not path.exists():
+                return {"ok": False, "error": "作品文件夹已经不存在了。"}
+            os.startfile(str(path))
+            return {"ok": True}
+        except Exception as error:
+            return {"ok": False, "error": f"打开文件夹失败：{error}"}
+
+    def shutdown(self) -> None:
+        self.cancel_run()
+
+
+def main() -> int:
+    # pywebview's width/height are DIPs while ``webview.screens`` reports
+    # physical pixels. Scale down so the window fits a 150%-scaled laptop
+    # screen instead of letting WebView2 render past the desktop edge.
+    window_width, window_height = 1114, 660
+    window_x, window_y = None, None
+    try:
+        screen = webview.screens[0]
+        logical_w = int(screen.width / screen.scale)
+        logical_h = int(screen.height / screen.scale)
+        window_width = max(880, min(1240, logical_w - 24))
+        window_height = max(600, min(840, logical_h - 46))
+        # Centering explicitly avoids Windows cascading a reopened window
+        # toward the bottom-right edge of the screen.
+        window_x = max(0, (logical_w - window_width) // 2)
+        window_y = max(0, (logical_h - 32 - window_height) // 2)
+    except Exception:
+        pass
+    api = Api()
+    window = webview.create_window(
+        "幕读 · 字幕工坊",
+        str(UI_INDEX),
+        js_api=api,
+        width=window_width,
+        height=window_height,
+        x=window_x,
+        y=window_y,
+        min_size=(min(900, window_width), min(580, window_height)),
+        resizable=True,
+        background_color="#140e1c",
+        text_select=True,
+        zoomable=False,
+        confirm_close=False,
+    )
+    api._window = window
+    icon = str(ICON_PATH) if ICON_PATH.exists() else None
+    webview.start(debug=False, icon=icon)
+    api.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

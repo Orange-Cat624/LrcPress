@@ -1,0 +1,258 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>幕读 · 字幕工坊</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-state="idle">
+  <div class="ambient" aria-hidden="true">
+    <div class="ambient__glow"></div>
+    <div class="ambient__rings"></div>
+    <div class="ambient__grain"></div>
+  </div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand" aria-label="幕读 字幕工坊">
+        <div class="seal" aria-hidden="true"><span>幕</span><i></i></div>
+        <div class="brand__word">
+          <span class="brand__name">幕读</span>
+          <span class="brand__slash">/</span>
+          <span class="brand__sub">字幕工坊</span>
+        </div>
+      </div>
+      <div class="topbar__meta">
+        <span class="local-chip"><i></i>本机制作</span>
+        <span class="topbar__version" id="topVersion">WhisperJAV 1.10.4</span>
+      </div>
+    </header>
+
+    <main class="workbench">
+      <section class="stage" aria-label="字幕制作">
+        <section id="viewIdle" class="view view--idle">
+          <div class="intro">
+            <div class="intro__copy">
+              <div class="intro__kicker">LISTEN <span>/</span> TRANSCRIBE <span>/</span> TRANSLATE</div>
+              <h1>让声音，<br><span>留成文字。</span><i aria-hidden="true"></i></h1>
+              <p class="lede">选择一部作品文件夹。WhisperJAV 在本机听写日语，DeepSeek 把转写文字译成中文，最后写成幕读可读的 LRC。</p>
+            </div>
+            <div class="intro__wave" aria-hidden="true"><div class="waveform" id="heroWave"></div></div>
+          </div>
+
+          <div class="source-zone">
+            <button class="source-picker" id="pickFolderBtn" type="button" aria-label="选择作品文件夹">
+              <span class="source-picker__icon" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none"><path d="M3.5 9.5A2.5 2.5 0 0 1 6 7h6.1l2.4 2.8h11.5A2.5 2.5 0 0 1 28.5 12v10.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5v-13Z" stroke="currentColor" stroke-width="1.3"/><path d="M3.8 14h24.7" stroke="currentColor" stroke-width="1.3"/></svg>
+              </span>
+              <span class="source-picker__body">
+                <span class="source-picker__label">作品文件夹</span>
+                <span class="source-picker__title">选择一部作品</span>
+                <span class="source-picker__hint">MP3 · WAV · FLAC · 自动递归子文件夹</span>
+              </span>
+              <span class="source-picker__action">浏览
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11M11 5.5 15.5 10 11 14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+            </button>
+
+            <div class="source-card" id="projectLoaded" hidden>
+              <div class="source-card__top">
+                <span class="source-card__glyph" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none"><path d="M3.5 8.2A2.2 2.2 0 0 1 5.7 6h4.5l1.8 2h6.3a2.2 2.2 0 0 1 2.2 2.2v6.6a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2V8.2Z" stroke="currentColor" stroke-width="1.3"/><path d="M3.7 10.5h16.6" stroke="currentColor" stroke-width="1.3"/></svg>
+                </span>
+                <div class="source-card__copy">
+                  <div class="source-card__name" id="folderName"></div>
+                  <div class="source-card__path" id="folderPath"></div>
+                </div>
+                <button class="link-btn link-btn--light" id="changeFolderBtn" type="button">更换作品</button>
+              </div>
+              <div class="source-card__bottom">
+                <div class="source-card__numbers">
+                  <div><strong id="audioCount">0</strong><span>个音频</span></div>
+                  <div><strong id="stemCount">0</strong><span>个章节</span></div>
+                </div>
+                <div class="source-card__formats" id="formatList"></div>
+              </div>
+              <div class="source-card__sample" id="fileSample"></div>
+            </div>
+          </div>
+
+          <ol class="flow" aria-label="处理流程">
+            <li class="flow__item">
+              <span class="flow__n">01</span>
+              <span class="flow__copy"><strong>听写</strong><small>日语 · large-v2</small></span>
+            </li>
+            <li class="flow__line" aria-hidden="true"><i></i></li>
+            <li class="flow__item">
+              <span class="flow__n">02</span>
+              <span class="flow__copy"><strong>翻译</strong><small>DeepSeek · 中文</small></span>
+            </li>
+            <li class="flow__line" aria-hidden="true"><i></i></li>
+            <li class="flow__item">
+              <span class="flow__n">03</span>
+              <span class="flow__copy"><strong>落地</strong><small>LRC · 幕读</small></span>
+            </li>
+          </ol>
+        </section>
+
+        <section id="viewRunning" class="view view--running" hidden>
+          <div class="run-head">
+            <div class="run-live"><i></i>正在制作</div>
+            <h2 id="runTitle">听写日文</h2>
+            <p id="runSub">WhisperJAV 正在本机分析音频…</p>
+          </div>
+          <div class="run-wave" id="runWave" aria-hidden="true"></div>
+          <div class="run-stages" id="runStages" aria-label="处理步骤">
+            <div class="run-stage" data-stage="1"><span>听写日文</span><i></i></div>
+            <div class="run-stage" data-stage="2"><span>翻译成中文</span><i></i></div>
+            <div class="run-stage" data-stage="3"><span>写入 LRC</span><i></i></div>
+          </div>
+          <div class="run-log-card">
+            <div class="run-log-card__head">
+              <span>处理记录</span>
+              <span id="runElapsed">00:00</span>
+            </div>
+            <pre id="runLog" tabindex="0" aria-live="polite"></pre>
+          </div>
+        </section>
+
+        <section id="viewDone" class="view view--done" hidden>
+          <div class="done-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.4 4.4L19.2 6.9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="done-kicker">字幕已落地</div>
+          <h2>这一刻的文字，<br><span>已经准备好了。</span></h2>
+          <p class="done-lede" id="doneDesc">日文原文、中文翻译与 LRC 都已保存到作品文件夹。</p>
+          <div class="done-stats">
+            <div><strong id="doneAudio">0</strong><span>个音频</span></div>
+            <div><strong id="doneFiles">0</strong><span>个字幕文件</span></div>
+            <div><strong id="doneLines">0</strong><span>行 LRC</span></div>
+          </div>
+          <div class="done-actions">
+            <button class="primary-btn primary-btn--stage" id="openFolderBtn" type="button">打开作品文件夹
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 4h9v9M16 4l-9 9M15 11v3.5a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 14.5v-8A1.5 1.5 0 0 1 5.5 5H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="quiet-btn" id="againBtn" type="button">再做一部</button>
+          </div>
+          <p class="done-note">下一步：把原作品文件夹导入幕读的「作品字幕夹」。字幕在「字幕」文件夹内，中间文件已清理。</p>
+        </section>
+
+        <section id="viewError" class="view view--error" hidden>
+          <div class="error-mark" aria-hidden="true">!</div>
+          <div class="error-kicker">未完成</div>
+          <h2>这次没有生成字幕。</h2>
+          <p id="errorMessage" class="error-message"></p>
+          <pre id="errorDetail" class="error-detail"></pre>
+          <div class="done-actions">
+            <button class="primary-btn primary-btn--stage" id="retryBtn" type="button">再试一次</button>
+            <button class="quiet-btn" id="errorBackBtn" type="button">换个作品</button>
+          </div>
+        </section>
+      </section>
+
+      <aside class="sheet" aria-label="制作设置">
+        <div class="sheet__head">
+          <div>
+            <div class="sheet__title">制作设置</div>
+            <div class="sheet__sub">一次安静而完整的手工活</div>
+          </div>
+          <div class="sheet__serial">NO. 01</div>
+        </div>
+
+        <div class="sheet__rule"></div>
+
+        <section class="setting">
+          <div class="setting__label">语言</div>
+          <div class="language-pair">
+            <span>日本語</span>
+            <svg viewBox="0 0 28 12" fill="none" aria-hidden="true"><path d="M1 6h24M20 1.5 25.5 6 20 10.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>简体中文</span>
+          </div>
+        </section>
+
+        <section class="setting">
+          <div class="setting__label">听写</div>
+          <div class="engine-row">
+            <span class="engine-mark">W</span>
+            <div class="engine-copy">
+              <div class="engine-name">Whisper <strong>large-v2</strong></div>
+              <div class="engine-meta">本机显卡处理 · 音频不上传</div>
+            </div>
+            <span class="state-pill" id="modelState">已就绪</span>
+          </div>
+        </section>
+
+        <section class="setting">
+          <div class="setting__label">翻译</div>
+          <div class="engine-row">
+            <span class="engine-mark engine-mark--orange">D</span>
+            <div class="engine-copy">
+              <div class="engine-name">DeepSeek</div>
+              <div class="engine-meta">仅发送转写后的文字</div>
+            </div>
+            <button class="link-btn" id="editKeyBtn" type="button">设置 Key</button>
+          </div>
+          <div class="key-line" id="keyStatus">尚未设置 API Key</div>
+        </section>
+
+        <details class="advanced">
+          <summary>更多选项
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </summary>
+          <label class="check-row">
+            <input type="checkbox" id="dedupeToggle">
+            <span class="check-box" aria-hidden="true"></span>
+            <span><strong>同名副本只留一份</strong><small>WAV / MP3 重复时只处理优先的一份</small></span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="mp3Toggle">
+            <span class="check-box" aria-hidden="true"></span>
+            <span><strong>只处理 MP3</strong><small>跳过 WAV 等其它格式</small></span>
+          </label>
+        </details>
+
+        <div class="sheet__rule"></div>
+
+        <div class="action-block">
+          <button class="primary-btn" id="startBtn" type="button" disabled>
+            <span>开始生成字幕</span>
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11M11 5.5 15.5 10 11 14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="cancel-btn" id="cancelBtn" type="button" hidden>取消任务</button>
+          <p class="action-hint" id="startHint">先选择作品文件夹</p>
+        </div>
+
+        <div class="sheet__privacy">
+          <svg viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 1.8 15 4v4.4c0 3.6-2.3 6.3-6 7.8-3.7-1.5-6-4.2-6-7.8V4l6-2.2Z" stroke="currentColor" stroke-width="1.1"/><path d="m6.3 8.8 1.8 1.8 3.6-3.7" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          声音留在本机，只有文字进入翻译。
+        </div>
+      </aside>
+    </main>
+
+    <footer class="statusline">
+      <span class="statusline__left"><i id="statusDot"></i><span id="footerText">等待作品</span></span>
+    </footer>
+  </div>
+
+  <dialog class="modal" id="keyDialog">
+    <form method="dialog" class="modal__inner">
+      <div class="modal__kicker">DEEPSEEK / API KEY</div>
+      <h2>把翻译接上。</h2>
+      <p>Key 只保存在这台电脑。翻译时只发送转写后的文字，不发送音频。</p>
+      <label class="field-label" for="keyInput">DeepSeek API Key</label>
+      <input class="key-input" id="keyInput" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+      <p class="field-error" id="keyError" hidden></p>
+      <div class="modal__actions">
+        <button class="quiet-btn" id="keyCancelBtn" type="button">取消</button>
+        <button class="primary-btn primary-btn--small" id="keySaveBtn" type="button">保存 Key</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# Local secrets — never commit API keys
+/config/
+*.key
+
+# Runtime logs, old-LRC backups and Python caches
+/logs/
+__pycache__/
+*.py[cod]
+
+# Local test audio/subtitles and other private inputs
+/private/
+/samples/
+*.lrc
+*.srt
+!docs/**/*.lrc
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
