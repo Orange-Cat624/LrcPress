@@ -15,7 +15,8 @@
     startBtn: $("#startBtn"), cancelBtn: $("#cancelBtn"), startHint: $("#startHint"),
     editKeyBtn: $("#editKeyBtn"), keyStatus: $("#keyStatus"), keyDialog: $("#keyDialog"),
     keyInput: $("#keyInput"), keyError: $("#keyError"), keyCancelBtn: $("#keyCancelBtn"),
-    keySaveBtn: $("#keySaveBtn"), modelState: $("#modelState"), topVersion: $("#topVersion"),
+    keySaveBtn: $("#keySaveBtn"), modelState: $("#modelState"), modeDesc: $("#modeDesc"),
+    modeButtons: Array.from(document.querySelectorAll(".mode-btn")), topVersion: $("#topVersion"),
     footerText: $("#footerText"), statusDot: $("#statusDot"),
     runTitle: $("#runTitle"), runSub: $("#runSub"), runStages: $("#runStages"),
     runLog: $("#runLog"), runElapsed: $("#runElapsed"),
@@ -33,6 +34,9 @@
   let booting = false;
   let folder = null;
   let hasKey = false;
+  let modelReady = false;
+  let fidelityReady = false;
+  let selectedMode = "balanced";
   let busy = false;
   let lastConfig = null;
   let pollTimer = null;
@@ -106,6 +110,43 @@
     el.keyStatus.textContent = hasKey ? "API Key 已保存在本机" : "尚未设置 API Key";
     el.editKeyBtn.textContent = hasKey ? "更换 Key" : "设置 Key";
     updateStartState();
+  }
+
+  function updateModeUI() {
+    for (const button of el.modeButtons) {
+      const active = button.dataset.mode === selectedMode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-checked", String(active));
+    }
+    if (selectedMode === "fidelity") {
+      el.modeDesc.textContent = fidelityReady
+        ? "OpenAI Whisper + FireRedVAD · 更细致"
+        : "更细致更慢 · 首次约需下载 3.1GB";
+      el.modelState.textContent = fidelityReady ? "已就绪" : "首次将下载";
+      el.modelState.classList.toggle("is-missing", !fidelityReady);
+    } else {
+      el.modeDesc.textContent = "更快、更稳 · faster-whisper large-v2";
+      el.modelState.textContent = modelReady ? "已就绪" : "首次将下载";
+      el.modelState.classList.toggle("is-missing", !modelReady);
+    }
+  }
+
+  function chooseMode(mode) {
+    if (busy || (mode !== "balanced" && mode !== "fidelity")) return;
+    selectedMode = mode;
+    updateModeUI();
+  }
+
+  async function refreshCapabilities() {
+    if (!api) return;
+    try {
+      const initial = await api.get_initial_state();
+      modelReady = Boolean(initial.modelReady);
+      fidelityReady = Boolean(initial.fidelityReady);
+      updateModeUI();
+    } catch (error) {
+      // A failed capability refresh should not hide the current success state.
+    }
   }
 
   function fillFormats(formats) {
@@ -287,6 +328,7 @@
     setFooter("字幕已生成 · 可以导入幕读的作品字幕夹了");
     setView("viewDone");
     stopElapsedClock();
+    refreshCapabilities();
   }
 
   function showError(message, detail, state) {
@@ -383,6 +425,7 @@
       folder: folder.path,
       dedupe: Boolean(el.dedupeToggle.checked),
       only_mp3: Boolean(el.mp3Toggle.checked),
+      mode: selectedMode,
     };
   }
 
@@ -430,6 +473,9 @@
       busy = false;
       beginRun(lastConfig);
     });
+    for (const button of el.modeButtons) {
+      button.addEventListener("click", () => chooseMode(button.dataset.mode));
+    }
   }
 
   async function boot() {
@@ -449,13 +495,9 @@
       if (initial.version) {
         el.topVersion.textContent = `WhisperJAV ${initial.version}`;
       }
-      if (initial.modelReady) {
-        el.modelState.textContent = "已就绪";
-        el.modelState.classList.remove("is-missing");
-      } else {
-        el.modelState.textContent = "首次将下载";
-        el.modelState.classList.add("is-missing");
-      }
+      modelReady = Boolean(initial.modelReady);
+      fidelityReady = Boolean(initial.fidelityReady);
+      updateModeUI();
       applyHasKey(Boolean(initial.hasKey));
       el.startBtn.hidden = false;
       el.cancelBtn.hidden = true;

@@ -9,7 +9,7 @@
 - 许可：MIT License，Copyright (c) 2023 meizhong986
 - 使用方式：本工具在运行时调用**用户自行安装的** WhisperJAV 命令行程序完成日语听写与日译中翻译。本仓库不包含 WhisperJAV 源码、安装包或模型权重。
 
-特别感谢 WhisperJAV 的作者 **meizhong986**。它的本地日语听写、日译中 CLI、balanced 流程和长时间音频的场景处理，让这个桌面伴侣的大部分繁重工作无需重写。谢谢把这个项目开源出来。
+特别感谢 WhisperJAV 的作者 **meizhong986**。它的本地日语听写、日译中 CLI、balanced / fidelity 流程和长时间音频的场景处理，让这个桌面伴侣的大部分繁重工作无需重写。谢谢把这个项目开源出来。
 
 ## faster-whisper-large-v2 — Systran
 
@@ -17,6 +17,21 @@
 - 许可：MIT（2026-12-17 查看模型卡与 Hugging Face API 的 `cardData.license`）
 - 上游：OpenAI Whisper 的 large-v2 权重；在此感谢 OpenAI Whisper 的作者和 faster-whisper / CTranslate2 的维护者。
 - 使用方式：首次听写时由 WhisperJAV 下载到用户本机的 Hugging Face 缓存，不随本仓库分发。
+
+## OpenAI Whisper large-v2（Fidelity 听写）
+
+- 模型：[openai/whisper-large-v2](https://huggingface.co/openai/whisper-large-v2)
+- 许可：模型卡标注 Apache-2.0；OpenAI Whisper 代码为 MIT
+- 使用方式：Fidelity 模式通过 WhisperJAV 的 OpenAI Whisper 实现把 `large-v2.pt`（约 3.1GB）下载到用户的 `~/.cache/whisper/`，不随本仓库分发。
+- 感谢 OpenAI Whisper 的作者与贡献者。
+
+## FireRedVAD
+
+- 项目：[FireRedTeam/FireRedVAD](https://github.com/FireRedTeam/FireRedVAD) · [模型](https://huggingface.co/FireRedTeam/FireRedVAD)
+- 作者：FireRedTeam 及贡献者
+- 许可：Apache-2.0
+- 使用方式：Fidelity 模式默认的语音活动检测／语音切分器；首次由 WhisperJAV 下载约 2.3MB 的 `VAD` 文件，不随本仓库分发。
+- 感谢 FireRedTeam 开源这个轻量多语言 VAD 模型。
 
 ## pywebview
 

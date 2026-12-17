@@ -17,6 +17,20 @@ LrcPress（幕读 · 字幕工坊）使用以下第三方组件、模型和服�
 - Upstream: converted from OpenAI Whisper's large-v2 weights; thanks to the OpenAI Whisper, faster-whisper and CTranslate2 authors.
 - How this project uses it: downloaded by WhisperJAV into the user's local Hugging Face cache on first transcription; not redistributed here.
 
+## OpenAI Whisper large-v2 (Fidelity mode model weights)
+
+- Model: <https://huggingface.co/openai/whisper-large-v2>
+- License: Apache-2.0 per the model card; OpenAI Whisper code is MIT
+- How this project uses it: when Fidelity mode is selected, WhisperJAV's OpenAI Whisper backend downloads `large-v2.pt` (about 3.1 GB) to the user's `~/.cache/whisper/` on first use; not redistributed here.
+
+## FireRedVAD (Fidelity mode default speech segmenter)
+
+- Project: <https://github.com/FireRedTeam/FireRedVAD>
+- Model: <https://huggingface.co/FireRedTeam/FireRedVAD>
+- Author: FireRedTeam and contributors
+- License: Apache-2.0 (verified from the model metadata on 2026-12-17)
+- How this project uses it: WhisperJAV's Fidelity mode uses FireRedVAD to detect speech segments. On first use it downloads the `VAD` files (`model.pth.tar` and `cmvn.ark`, about 2.3 MB total) into the Hugging Face cache; not redistributed here.
+
 ## pywebview 6.2.1
 
 - Project: <https://github.com/r0x0r/pywebview>

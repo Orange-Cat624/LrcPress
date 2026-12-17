@@ -40,6 +40,8 @@ except Exception:
 
 _HF_HUB = Path.home() / ".cache" / "huggingface" / "hub"
 _LARGE_V2 = _HF_HUB / "models--Systran--faster-whisper-large-v2"
+_FIRERED_VAD = _HF_HUB / "models--FireRedTeam--FireRedVAD"
+_WHISPER_PT = Path.home() / ".cache" / "whisper" / "large-v2.pt"
 
 
 def _model_ready() -> bool:
@@ -49,6 +51,33 @@ def _model_ready() -> bool:
                    for path in snapshots.glob("*/model.bin"))
     except OSError:
         return False
+
+
+def _firered_model_ready() -> bool:
+    candidates = []
+    override = os.environ.get("WHISPERJAV_FIREREDVAD_MODEL_DIR")
+    if override:
+        candidates += [Path(override), Path(override) / "VAD"]
+    try:
+        for snapshot in (_FIRERED_VAD / "snapshots").glob("*"):
+            candidates += [snapshot / "VAD", snapshot]
+        return any(
+            (folder / "model.pth.tar").is_file() and (folder / "cmvn.ark").is_file()
+            for folder in candidates
+        )
+    except OSError:
+        return False
+
+
+def _whisper_pt_ready() -> bool:
+    try:
+        return _WHISPER_PT.is_file() and _WHISPER_PT.stat().st_size > 2_000_000_000
+    except OSError:
+        return False
+
+
+def _fidelity_ready() -> bool:
+    return _firered_model_ready() and _whisper_pt_ready()
 
 
 def _detect_gpu() -> str:
@@ -209,7 +238,7 @@ class Api:
             if "全部完成" in line:
                 self._saw_complete = True
 
-    def _build_env(self) -> dict[str, str]:
+    def _build_env(self, mode: str = "balanced") -> dict[str, str]:
         env = os.environ.copy()
         env.setdefault("WHISPERJAV_HOME", str(Path(sys.executable).resolve().parent))
         key = self._active_key or self._read_key()
@@ -227,8 +256,11 @@ class Api:
         env["no_proxy"] = env["NO_PROXY"]
         env["HF_HUB_DISABLE_XET"] = "1"
         env["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
-        if _model_ready():
+        needs_firered = mode == "fidelity" and not _firered_model_ready()
+        if _model_ready() and not needs_firered:
             env["HF_HUB_OFFLINE"] = "1"
+        else:
+            env.pop("HF_HUB_OFFLINE", None)
         proxy = _registry_proxy()
         if proxy:
             env["HTTP_PROXY"] = proxy
@@ -240,6 +272,7 @@ class Api:
         return {
             "hasKey": bool(self._read_key()),
             "modelReady": _model_ready(),
+            "fidelityReady": _fidelity_ready(),
             "version": WHISPERJAV_VERSION,
             "gpu": GPU_LABEL,
         }
@@ -299,6 +332,9 @@ class Api:
         key = self._read_key()
         if not key:
             return {"ok": False, "error": "还没有设置 DeepSeek API Key。"}
+        mode = str(config.get("mode") or "balanced")
+        if mode not in ("balanced", "fidelity"):
+            return {"ok": False, "error": "不支持的听写模式。"}
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
                 return {"ok": False, "error": "已经有一项任务在制作中。"}
@@ -316,12 +352,12 @@ class Api:
                 "result": {"audio": 0, "lrcCount": 0, "lrcLines": 0, "lrcFolder": "", "lrcPaths": []},
                 "error": "",
             }
-            command = [str(PYTHON), str(PIPELINE), str(path), "--yes"]
+            command = [str(PYTHON), str(PIPELINE), str(path), "--mode", mode, "--yes"]
             if config.get("dedupe"):
                 command.append("--dedupe-same-name")
             if config.get("only_mp3"):
                 command += ["--only-ext", "mp3"]
-            env = self._build_env()
+            env = self._build_env(mode)
             self._last_folder = path
             self._last_only_mp3 = bool(config.get("only_mp3"))
             self._last_dedupe = bool(config.get("dedupe"))

@@ -175,13 +175,17 @@
         </section>
 
         <section class="setting">
-          <div class="setting__label">听写</div>
-          <div class="engine-row">
-            <span class="engine-mark">W</span>
-            <div class="engine-copy">
-              <div class="engine-name">Whisper <strong>large-v2</strong></div>
-              <div class="engine-meta">本机显卡处理 · 音频不上传</div>
-            </div>
+          <div class="setting__label">听写模式</div>
+          <div class="mode-switch" role="radiogroup" aria-label="听写模式">
+            <button class="mode-btn is-active" type="button" data-mode="balanced" role="radio" aria-checked="true" title="Balanced：更快、更稳，适合大多数作品。使用 faster-whisper large-v2。">
+              <span class="mode-btn__name">均衡</span><span class="mode-btn__en">Balanced</span>
+            </button>
+            <button class="mode-btn" type="button" data-mode="fidelity" role="radio" aria-checked="false" title="Fidelity：更细致、更慢，更适合耳语与安静场景。使用 OpenAI Whisper + FireRedVAD；首次使用需下载约 3.1GB 模型。">
+              <span class="mode-btn__name">高保真</span><span class="mode-btn__en">Fidelity</span>
+            </button>
+          </div>
+          <div class="mode-line">
+            <span class="mode-desc" id="modeDesc">更快、更稳 · faster-whisper large-v2</span>
             <span class="state-pill" id="modelState">已就绪</span>
           </div>
         </section>

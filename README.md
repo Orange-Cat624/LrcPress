@@ -33,6 +33,7 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 ## 功能一览
 
 - **一个文件夹完成全部流程**：递归发现 MP3、WAV、FLAC、M4A 等音频；显示音频数、章节数和格式。
+- **两种听写模式可切换**：均衡 `Balanced`（默认，快而稳）或高保真 `Fidelity`（更细致、更慢，适合耳语和安静场景）；界面会显示所选模式的状态与首次下载提示。
 - **默认高质量路线**：WhisperJAV `balanced` + `aggressive` 敏感度 + `large-v2`；DeepSeek 日译中；`standard` 语气；简体中文。
 - **安静的桌面体验**：深茄紫的夜间录音间、暖橙色信号波形、右侧一张浅色「制作工单」；听写、翻译、写入 LRC 三阶段和实时日志在同一个窗口里完成。
 - **Key 不用每次输入**：首次在界面里填一次 DeepSeek API Key，之后自动从本机读取。
@@ -55,7 +56,7 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 |---|---|
 | 操作系统 | Windows 10/11 x64。本项目在 Windows 11、中文界面、150% 显示缩放上验证过 |
 | 显卡 | 推荐 NVIDIA CUDA 显卡；已验证 RTX 4060 Laptop GPU 8GB。WhisperJAV 自带 CUDA 运行环境 |
-| 磁盘 | 预留约 14 GB 以上：WhisperJAV 安装约 8.3 GB，`large-v2` 模型约 3.1 GB，以及运行时的临时空间 |
+| 磁盘 | 常规使用预留约 14 GB 以上：WhisperJAV 安装约 8.3 GB、faster-whisper `large-v2` 模型约 3.1 GB，以及运行时临时空间。若要使用 Fidelity，首次还需额外约 3.1 GB 的 OpenAI Whisper `large-v2.pt` 和约 2.3 MB 的 FireRedVAD 模型 |
 | 网络 | 首次下载 WhisperJAV 及其模型；翻译需要访问 DeepSeek API |
 | 翻译服务 | 一个自己的 DeepSeek API Key（需要少量余额） |
 | WebView2 | Windows 10/11 一般自带 Microsoft Edge WebView2 Runtime；没有时界面会显示空白，需要安装 |
@@ -167,13 +168,33 @@ $env:WHISPERJAV_HOME = $whisperjav
 
 Key 保存在本机的 `$repo\config\deepseek.key`（不要把它发给别人，也不要提交到 Git）。这不是密码管理器，只是本机文本文件；请保护你的 Windows 账户和这台电脑。API Key 已经在聊天或其它地方公开过的话，建议去 DeepSeek 后台轮换它。
 
+### 听写模式怎么选
+
+右侧「听写模式」有两个选项，点选后按所选模式生成字幕：
+
+| 模式 | 听写引擎 | 速度 | 适合什么 |
+|---|---|---|---|
+| **均衡 Balanced**（默认） | faster-whisper / CTranslate2，`large-v2` | 更快、更稳 | 大多数作品；已经经过多章节和完整音频实测 |
+| **高保真 Fidelity** | OpenAI Whisper `large-v2`，VAD 增强；默认用 FireRedVAD 语音切分 | 最慢、最彻底，需要更多时间和显存 | 耳语、气声、安静场景；想尽量听清细节时 |
+
+两种模式只是**日文听写**这一段不同；之后都用 DeepSeek 译成中文，也都遵循同一套 `字幕\` 输出和清理规则。日常建议先选 Balanced；如果发现耳语或气声漏听，再试 Fidelity。
+
+**Fidelity 第一次使用要下载模型**。界面此时会显示「首次将下载」；开始后会先下载，完成后自动继续听写：
+
+- OpenAI Whisper `large-v2.pt`：约 3.1 GB，保存在 `C:\Users\你的用户名\.cache\whisper\large-v2.pt`
+- FireRedVAD 语音活动检测模型：`model.pth.tar` + `cmvn.ark`，合计约 2.3 MB，保存在 Hugging Face 缓存的 `models--FireRedTeam--FireRedVAD` 下
+
+注意：Balanced 用的 faster-whisper 模型和 Fidelity 用的 OpenAI Whisper `.pt` 是两套不同格式的权重，名字都叫 large-v2，但不能互相替代。下载一次后会留在本机，以后切到 Fidelity 不再重复下载。下载耗时取决于网络，日志里会显示进度。
+
+WhisperJAV 还有 `fast`、`faster`、`transformers`、`qwen` 等模式，本工具的界面只提供经过本项目实测的 Balanced 和 Fidelity。
+
 ### 第 6 步：生成字幕
 
 1. 点左侧大按钮 **选择一部作品**，选中包含音频的作品文件夹。界面会显示音频数量、章节数、格式以及前几个文件名。
-2. 右侧确认语言是 日本語 → 简体中文，引擎是 Whisper `large-v2`，翻译服务是 DeepSeek。
+2. 右侧确认语言是 日本語 → 简体中文、翻译服务是 DeepSeek，并选择听写模式（默认 Balanced；点「高保真 Fidelity」切换）。
 3. 点橙色的 **开始生成字幕**。
 4. 窗口会依次进入：
-   - **听写日文**：本机 WhisperJAV 的 `large-v2` 分析音频；
+   - **听写日文**：按所选模式运行 WhisperJAV 的 `large-v2` 分析音频；
    - **翻译成中文**：把转写文字发给 DeepSeek；
    - **写入 LRC**：整理时间轴并写入 `字幕\`。
 5. 成功后完成页会显示音频数、LRC 文件数和总行数，点 **打开作品文件夹** 查看结果。
@@ -255,7 +276,7 @@ $env:NO_PROXY = 'api.deepseek.com,localhost,127.0.0.1'
 
 | 参数 | 作用 |
 |---|---|
-| `--mode balanced` | 听写模式，默认 `balanced`；`fidelity` 需要额外 VAD 模型，本项目未验证 |
+| `--mode balanced` | 听写模式，默认 `balanced`；`--mode fidelity` 为高保真模式，首次需下载约 3.1 GB 的 OpenAI Whisper 模型和 2.3 MB 的 FireRedVAD 模型；两种模式均已实测 |
 | `--sensitivity aggressive` | VAD 灵敏度，默认 `aggressive` |
 | `--provider deepseek` | 默认 DeepSeek；其它服务器需在环境里设置自己的 Key，详见 WhisperJAV 文档 |
 | `--target chinese` | 目标语言，默认简体中文 |
@@ -338,7 +359,7 @@ CREDITS.md              致谢名单
 
 - 实测环境：Windows 11 中文界面，150% 缩放，RTX 4060 Laptop GPU 8GB，WhisperJAV 1.10.4，pywebview 6.2.1，Python 3.13。
 - 实测样本：一条 90 秒片段（9 条日文、12 条中文、12 行 LRC）、一条完整 453.7 秒音频（57 行 LRC）；用户也实测了一部多章节作品的整批处理，结果正常。
-- 默认 `balanced` 模式已验证；`fidelity` 模式需要 WhisperJAV 的 FireRedVAD，本项目没有验证它。
+- 默认 `balanced` 模式已验证；`fidelity` 模式也用 30 秒音频实测通过（FireRedVAD 切分 → OpenAI Whisper large-v2 听写 → DeepSeek 翻译 → 3 行 LRC → 自动清理），但尚未用它跑完整作品，耗时/显存占用会高于 Balanced。
 - 语音识别可能漏掉耳语、喘息、音效或认错词；自动翻译也会有误。正式使用前请抽听校对。
 - 界面目前只接 DeepSeek 作为翻译服务；其他服务可通过命令行使用 WhisperJAV 支持的 provider，但未在本项目逐项验证。
 - 本项目提供源码启动方式，没有打包成独立 `.exe` 安装包。
@@ -349,7 +370,7 @@ CREDITS.md              致谢名单
 
 也感谢 `Systran/faster-whisper-large-v2`、上游 OpenAI Whisper、faster-whisper / CTranslate2 的作者、pywebview 的作者 Roman Sirokov 和贡献者、DeepSeek 提供的翻译 API，以及 WhisperJAV 依赖树中的 PyTorch、torchaudio、FFmpeg 等项目。完整名单与许可信息见 [CREDITS.md](CREDITS.md) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-本项目采用 **GNU General Public License v3.0（SPDX：GPL-3.0-only）**，完整文本见 [LICENSE](LICENSE)。WhisperJAV 为 MIT 许可，`faster-whisper-large-v2` 模型为 MIT，pywebview 为 BSD-3-Clause；这些依赖按各自的许可证使用和分发。
+本项目采用 **GNU General Public License v3.0（SPDX：GPL-3.0-only）**，完整文本见 [LICENSE](LICENSE)。WhisperJAV 为 MIT 许可，`faster-whisper-large-v2` 模型为 MIT，OpenAI Whisper large-v2 模型与 FireRedVAD 为 Apache-2.0，pywebview 为 BSD-3-Clause；这些依赖按各自的许可证使用和分发。
 
 ---
 
