@@ -164,8 +164,6 @@ class Api:
         self._phone_state: dict = {"state": "idle"}
         self._phone_thread: threading.Thread | None = None
         self._phone_cancel = threading.Event()
-        self._phone_return_target: dict | None = None
-        self._run_return_target: dict | None = None
         phone_import.cleanup_incomplete_imports(ROOT / "imports")
 
     # ---------- helpers ----------
@@ -347,19 +345,13 @@ class Api:
             if self._phone_state.get("state") == "running":
                 self._phone_state.update(update)
 
-    def start_phone_import(
-        self,
-        method: str,
-        segments: list[str] | None = None,
-        return_to_phone: bool = True,
-    ) -> dict:
+    def start_phone_import(self, method: str, segments: list[str] | None = None) -> dict:
         method = str(method or "")
         if method not in ("mtp", "adb"):
             return {"ok": False, "error": "不支持的手机导入方式。"}
         if isinstance(segments, str):
             return {"ok": False, "error": "手机文件夹路径无效。"}
         path = [str(part) for part in (segments or [])]
-        return_to_phone = bool(return_to_phone)
         minimum = 3 if method == "mtp" else 2
         if len(path) < minimum:
             return {"ok": False, "error": "请先进入具体的作品文件夹，再点“导入这个文件夹”。"}
@@ -370,11 +362,9 @@ class Api:
             if self._phone_state.get("state") == "running":
                 return {"ok": False, "error": "已经有一个手机导入正在进行。"}
             self._phone_cancel.clear()
-            self._phone_return_target = None
             self._phone_state = {
                 "state": "running",
                 "method": method,
-                "returnToPhone": return_to_phone,
                 "phase": "starting",
                 "message": "正在准备导入…",
                 "currentFile": "",
@@ -388,13 +378,13 @@ class Api:
             }
             self._phone_thread = threading.Thread(
                 target=self._phone_import_worker,
-                args=(method, path, return_to_phone),
+                args=(method, path),
                 daemon=True,
             )
             self._phone_thread.start()
         return {"ok": True}
 
-    def _phone_import_worker(self, method: str, segments: list[str], return_to_phone: bool) -> None:
+    def _phone_import_worker(self, method: str, segments: list[str]) -> None:
         source_label = segments[-1] if segments else "手机作品"
         final_dir: Path | None = None
         temp_dir: Path | None = None
@@ -425,20 +415,6 @@ class Api:
             if not result.get("ok"):
                 raise phone_import.PhoneImportError(result.get("error") or "导入的文件没有可处理的音频。")
             result["importedFrom"] = source_label
-            if return_to_phone:
-                result["phoneReturn"] = {
-                    "enabled": True,
-                    "method": method,
-                    "sourceLabel": source_label,
-                }
-                self._phone_return_target = {
-                    "method": method,
-                    "segments": list(segments),
-                    "folder": str(final_dir.resolve()),
-                    "sourceLabel": source_label,
-                }
-            else:
-                result["phoneReturn"] = {"enabled": False}
             with self._phone_lock:
                 self._phone_state.update(
                     state="done",
@@ -508,14 +484,6 @@ class Api:
         path = Path(folder)
         if not path.exists() or not path.is_dir():
             return {"ok": False, "error": "作品文件夹不存在，请重新选择。"}
-        self._run_return_target = None
-        candidate_target = self._phone_return_target
-        if candidate_target is not None:
-            try:
-                if Path(candidate_target.get("folder", "")).resolve() == path.resolve():
-                    self._run_return_target = dict(candidate_target)
-            except OSError:
-                pass
         key = self._read_key()
         if not key:
             return {"ok": False, "error": "还没有设置 DeepSeek API Key。"}
@@ -572,43 +540,10 @@ class Api:
                 if line.strip():
                     self._append_log(line)
             return_code = proc.wait()
-            upload_error = ""
-            upload_count = 0
-            with self._lock:
-                cancelled_now = self._cancel_requested
-                return_target = (
-                    self._run_return_target
-                    if return_code == 0 and not cancelled_now
-                    else None
-                )
-            if return_target is not None and self._last_folder is not None:
-                self._append_log("=== 回传字幕到手机 ===")
-                with self._lock:
-                    self._state.update(
-                        stage=3,
-                        stageTitle="回传字幕到手机",
-                        stageDetail="正在把生成的 LRC 写入手机原作品的「字幕」文件夹…",
-                    )
-                try:
-                    upload_count = phone_import.upload_lrc(
-                        str(return_target.get("method") or ""),
-                        list(return_target.get("segments") or []),
-                        self._last_folder / pipeline.LRC_FOLDER_NAME,
-                        self._phone_upload_progress,
-                        lambda: self._cancel_requested,
-                    )
-                    self._append_log(
-                        f"已把 {upload_count} 个 LRC 写入手机原作品的「字幕」文件夹。"
-                    )
-                except phone_import.PhoneImportCancelled:
-                    upload_error = "__cancelled__"
-                except Exception as error:
-                    upload_error = str(error) or "无法把字幕写回手机。"
-                    self._append_log(f"回传手机失败：{upload_error}")
             with self._lock:
                 cancelled = self._cancel_requested
                 error_text = ""
-                if cancelled or upload_error == "__cancelled__":
+                if cancelled:
                     final_state = "cancelled"
                     error_text = "任务已取消。"
                 elif return_code == 0:
@@ -620,19 +555,6 @@ class Api:
                             )
                         except Exception:
                             pass
-                    if return_target is not None:
-                        result = dict(self._state.get("result") or {})
-                        if upload_error:
-                            result["phoneUpload"] = {"ok": False, "error": upload_error}
-                        else:
-                            result["phoneUpload"] = {"ok": True, "fileCount": upload_count}
-                        self._state["result"] = result
-                        if not upload_error:
-                            self._state.update(
-                                stage=3,
-                                stageTitle="回传字幕到手机",
-                                stageDetail="字幕已写回手机原作品的「字幕」文件夹。",
-                            )
                 else:
                     final_state = "error"
                     error_text = f"字幕流水线退出码 {return_code}"
@@ -649,18 +571,6 @@ class Api:
                     proc.stdout.close()
             except Exception:
                 pass
-
-    def _phone_upload_progress(self, update: dict) -> None:
-        message = str(update.get("message") or "")
-        if not message:
-            return
-        with self._lock:
-            if self._state.get("state") == "running":
-                self._state.update(
-                    stage=3,
-                    stageTitle="回传字幕到手机",
-                    stageDetail=message,
-                )
 
     @staticmethod
     def _kill_tree(pid: int) -> None:

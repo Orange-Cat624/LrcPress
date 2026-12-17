@@ -35,7 +35,6 @@
     phoneList: $("#phoneList"), phoneProgress: $("#phoneProgress"),
     phoneProgressTitle: $("#phoneProgressTitle"), phoneProgressFill: $("#phoneProgressFill"),
     phoneProgressDetail: $("#phoneProgressDetail"), phoneCancelBtn: $("#phoneCancelBtn"),
-    phoneReturnToggle: $("#phoneReturnToggle"),
   };
 
   let api = null;
@@ -142,7 +141,6 @@
     if (!folder && !hasKey) el.startHint.textContent = "先选择作品文件夹，再设置 DeepSeek API Key";
     else if (!folder) el.startHint.textContent = "先选择作品文件夹";
     else if (!hasKey) el.startHint.textContent = "还需要设置 DeepSeek API Key";
-    else if (folder.phoneReturn && folder.phoneReturn.enabled) el.startHint.textContent = "准备就绪 · 完成后会把字幕写回手机";
     else el.startHint.textContent = "准备就绪 · 音频只在本机处理";
   }
 
@@ -335,7 +333,6 @@
     el.phoneUpBtn.disabled = locked || phonePath.length === 0;
     el.phoneRefreshBtn.disabled = locked;
     el.phoneFilter.disabled = locked;
-    el.phoneReturnToggle.disabled = locked;
     el.phoneImportBtn.disabled = locked || !phoneCanImport;
     el.phoneImportBtn.textContent = phoneImportActive ? "正在导入…" : "导入这个文件夹";
     el.phoneImportBtn.title = !phoneImportActive && !phoneLoading && !phoneCanImport
@@ -471,7 +468,6 @@
     phoneCancelRequested = false;
     phoneListGeneration += 1;
     el.phoneFilter.value = "";
-    el.phoneReturnToggle.checked = true;
     el.phoneInstructions.innerHTML = phoneInstructionsHtml.mtp;
     setPhoneError("");
     el.phoneStatus.textContent = "";
@@ -564,7 +560,7 @@
     renderPhone();
     let reply;
     try {
-      reply = await api.start_phone_import(method, path, Boolean(el.phoneReturnToggle.checked));
+      reply = await api.start_phone_import(method, path);
     } catch (error) {
       reply = { ok: false, error: error && error.message ? error.message : String(error) };
     }
@@ -691,24 +687,12 @@
     el.doneAudio.textContent = String(stats.audio ?? 0);
     el.doneFiles.textContent = String(stats.lrcCount ?? 0);
     el.doneLines.textContent = String(stats.lrcLines ?? 0);
-    let doneDesc = `${stats.audio ?? 0} 个音频已处理，${stats.lrcCount ?? 0} 个 LRC 已放入作品文件夹下的「字幕」文件夹；中间文件已清理。`;
-    let doneFooter = "字幕已生成 · 可以导入幕读的作品字幕夹了";
-    const upload = stats.phoneUpload;
-    if (upload && upload.ok) {
-      doneDesc = `${stats.audio ?? 0} 个音频已处理，${stats.lrcCount ?? 0} 个 LRC 已生成并写回手机原作品的「字幕」文件夹；中间文件已清理，电脑副本保留在 imports。`;
-      doneFooter = "字幕已写回手机 · 打开手机的「字幕」文件夹即可";
-      showToast("已把字幕写回手机的「字幕」文件夹。");
-    } else if (upload && !upload.ok) {
-      doneDesc = `${stats.audio ?? 0} 个音频已处理，${stats.lrcCount ?? 0} 个 LRC 已生成在电脑的「字幕」文件夹，但写回手机失败：${upload.error || "请检查手机连接"}。本机副本仍在，请检查连接后再把「字幕」文件夹复制回手机。`;
-      doneFooter = "本地字幕已生成 · 手机回传失败";
-      showToast("字幕已生成在电脑，但没能写回手机。");
-    }
-    el.doneDesc.textContent = doneDesc;
+    el.doneDesc.textContent = `${stats.audio ?? 0} 个音频已处理，${stats.lrcCount ?? 0} 个 LRC 已放入作品文件夹下的「字幕」文件夹；中间文件已清理。`;
     document.body.dataset.state = "done";
     el.startBtn.hidden = true;
     el.cancelBtn.hidden = true;
     el.startHint.textContent = "字幕生成完成 · 作品文件夹已备好";
-    setFooter(doneFooter);
+    setFooter("字幕已生成 · 可以导入幕读的作品字幕夹了");
     setView("viewDone");
     stopElapsedClock();
     refreshCapabilities();
