@@ -188,6 +188,22 @@ Key 保存在本机的 `$repo\config\deepseek.key`（不要把它发给别人，
 
 WhisperJAV 还有 `fast`、`faster`、`transformers`、`qwen` 等模式，本工具的界面只提供经过本项目实测的 Balanced 和 Fidelity。
 
+### 模型缓存放在哪里
+
+默认情况下这些缓存放在系统盘：
+
+- `%USERPROFILE%\.cache\huggingface\hub\`：Balanced 的 faster-whisper `large-v2`，以及 Fidelity 的 FireRedVAD
+- `%USERPROFILE%\.cache\whisper\large-v2.pt`：Fidelity 的 OpenAI Whisper 权重
+
+如果不想占用 C 盘，可以关闭 LrcPress 和 WhisperJAV，把这两个缓存目录移到其他盘，再在原位置创建指向新位置的**目录联接（junction）**。例如：
+
+```powershell
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.cache\huggingface" -Target 'D:\LrcPress\runtime\models\huggingface'
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.cache\whisper" -Target 'D:\LrcPress\runtime\models\whisper'
+```
+
+移动后建议重新运行一次 `whisperjav --check` 并打开 LrcPress，确认模型仍显示「已就绪」。在本项目的维护机上，实际模型已经放在 `D:\LrcPress\runtime\models\` 下的 `huggingface\` 和 `whisper\` 里，C 盘的这两个路径只是 junction，程序仍然按默认路径读取。
+
 ### 第 6 步：生成字幕
 
 1. 点左侧大按钮 **选择一部作品**，选中包含音频的作品文件夹。界面会显示音频数量、章节数、格式以及前几个文件名。
