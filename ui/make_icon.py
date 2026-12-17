@@ -14,21 +14,21 @@ def rounded(box, radius, fill=None, outline=None, width=1):
     d.rounded_rectangle([v * scale for v in box], radius=radius * scale,
                         fill=fill, outline=outline, width=width * scale)
 
-# Ink-plum tile with a fine warm edge and a serif seal.
+# Ink-plum tile with a warm edge and an LrcPress "L" press mark.
 rounded((8, 8, 248, 248), 57, fill="#1a1124", outline="#4e3a5f", width=1)
 rounded((23, 23, 233, 233), 45, fill=None, outline="#f3a05c", width=2)
 d.ellipse([196 * scale, 180 * scale, 222 * scale, 206 * scale], fill="#f3a05c")
 
 font = None
-for candidate in (r"C:\Windows\Fonts\simsun.ttc", r"C:\Windows\Fonts\msyhbd.ttc", r"C:\Windows\Fonts\msyh.ttc"):
+for candidate in (r"C:\Windows\Fonts\georgiab.ttf", r"C:\Windows\Fonts\georgia.ttf", r"C:\Windows\Fonts\bahnschrift.ttf"):
     try:
-        font = ImageFont.truetype(candidate, 148 * scale)
+        font = ImageFont.truetype(candidate, 172 * scale)
         break
     except OSError:
         continue
 if font is None:
-    raise SystemExit("No Chinese font found")
-text = "幕"
+    raise SystemExit("No suitable font found for the LrcPress mark")
+text = "L"
 box = d.textbbox((0, 0), text, font=font)
 w, h = box[2] - box[0], box[3] - box[1]
 d.text(((s - w) / 2 - box[0], (s - h) / 2 - box[1] - 7 * scale), text, font=font, fill="#f6efe7")

@@ -1,13 +1,13 @@
-# 幕读 · 字幕工坊
+# LrcPress · 幕读字幕工坊
 
-> **Mudu Subtitle Workshop** — 把一段日语音频，变成幕读可读的中文 LRC。
-> 一个独立开源的 Windows 桌面伴侣，和 Android 应用 [LrcHud · 幕读](https://github.com/Orange-Cat624/LrcHud) 配合使用。
+> **LrcPress** — Set sound in type. 把声音，排成字幕。
+> LrcHud 负责读，LrcPress 负责把声音做成字幕。一个独立开源的 Windows 桌面伴侣，和 Android 应用 [LrcHud · 幕读](https://github.com/Orange-Cat624/LrcHud) 配合使用。
 
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-5b3a7a)
 ![python](https://img.shields.io/badge/python-3.13%20%C2%B7%20WhisperJAV%201.10.4-f3a05c)
 ![license](https://img.shields.io/badge/license-GPL--3.0--only-31233f)
 
-幕读 · 字幕工坊是一个轻量的 Windows 窗口。你选一个作品文件夹，它调用本机安装的 **WhisperJAV** 做日语听写，再调用 **DeepSeek** 把转写文字译成中文，最后把结果写成 LRC。成功之后，只保留干净的 `字幕\` 文件夹，SRT、翻译项目缓存和 `raw_subs` 等中间文件自动删除。
+LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选一个作品文件夹，它调用本机安装的 **WhisperJAV** 做日语听写，再调用 **DeepSeek** 把转写文字译成中文，最后把结果写成 LRC。成功之后，只保留干净的 `字幕\` 文件夹，SRT、翻译项目缓存和 `raw_subs` 等中间文件自动删除。
 
 > 这是独立项目，不是 WhisperJAV 官方产品，与 WhisperJAV、DeepSeek、Systran 等均无官方关联。项目内的中文名称、界面和图标属于幕读项目。
 
@@ -114,16 +114,16 @@ C:\Users\你的用户名\.cache\huggingface\hub\models--Systran--faster-whisper-
 
 ```powershell
 cd $HOME\Documents
-git clone https://github.com/Orange-Cat624/mudu-subtitle-workshop.git
-$repo = "$HOME\Documents\mudu-subtitle-workshop"
+git clone https://github.com/Orange-Cat624/LrcPress.git
+$repo = "$HOME\Documents\LrcPress"
 ```
 
 **方式 B：下载 ZIP**
 
-在仓库页面点 **Code → Download ZIP**，解压到一个固定目录，例如 `C:\Tools\mudu-subtitle-workshop`，然后：
+在仓库页面点 **Code → Download ZIP**，解压到一个固定目录，例如 `C:\Tools\LrcPress`，然后：
 
 ```powershell
-$repo = 'C:\Tools\mudu-subtitle-workshop'   # ← 改成你实际解压的目录
+$repo = 'C:\Tools\LrcPress'   # ← 改成你实际解压的目录
 ```
 
 > 下载仓库的源文件即可；不需要单独下载 `wheels`、模型或任何二进制。`config\deepseek.key`、`logs\` 这类本机文件本来就不在仓库里。
@@ -146,8 +146,8 @@ $repo = 'C:\Tools\mudu-subtitle-workshop'   # ← 改成你实际解压的目录
 
 1. 右键桌面 → **新建 → 快捷方式**。
 2. 「目标」填：`C:\Tools\WhisperJAV\pythonw.exe`（换成你的路径）。
-3. 「参数」填：`"C:\Tools\mudu-subtitle-workshop\desktop_app.py"`（带双引号）。
-4. 「起始位置」填：`C:\Tools\mudu-subtitle-workshop`。
+3. 「参数」填：`"C:\Tools\LrcPress\desktop_app.py"`（带双引号）。
+4. 「起始位置」填：`C:\Tools\LrcPress`。
 5. 名称填「幕读字幕工坊」。右键快捷方式 → 属性 → 更改图标，选本项目里的 `ui\app.ico`。
 
 以后双击这个快捷方式就可以打开，不需要先开 PowerShell。
@@ -353,6 +353,7 @@ CREDITS.md              致谢名单
 
 ---
 
-**项目地址**：<https://github.com/Orange-Cat624/mudu-subtitle-workshop>
+**项目地址**：<https://github.com/Orange-Cat624/LrcPress>
 **相关项目**：[LrcHud · 幕读](https://github.com/Orange-Cat624/LrcHud)
+**曾用仓库名**：`mudu-subtitle-workshop`（GitHub 旧地址会自动重定向到 LrcPress）
 **Copyright (C) 2026 Orange-Cat624**

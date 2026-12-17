@@ -1,4 +1,4 @@
-"""幕读 · 字幕工坊 — the desktop companion for LrcHud.
+"""LrcPress · 幕读字幕工坊 — the desktop companion for LrcHud.
 
 SPDX-License-Identifier: GPL-3.0-only
 
@@ -446,7 +446,7 @@ def main() -> int:
         pass
     api = Api()
     window = webview.create_window(
-        "幕读 · 字幕工坊",
+        "LrcPress · 幕读字幕工坊",
         str(UI_INDEX),
         js_api=api,
         width=window_width,
