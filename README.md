@@ -14,7 +14,8 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 ## 目录
 
 - [功能一览](#功能一览)
-- [从零开始：下载到使用](#从零开始下载到使用)
+- [一键安装（推荐）](#一键安装推荐)
+- [手动安装（备用）](#手动安装备用)
   - [第 0 步：准备](#第-0-步准备)
   - [第 1 步：安装 WhisperJAV](#第-1-步安装-whisperjav)
   - [第 2 步：确认桌面窗口依赖](#第-2-步确认桌面窗口依赖)
@@ -32,6 +33,7 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 
 ## 功能一览
 
+- **一键安装**：运行一个安装脚本，自动下载程序、WhisperJAV、运行依赖和两种听写模式的模型，并创建快捷方式。
 - **一个文件夹完成全部流程**：递归发现 MP3、WAV、FLAC、M4A 等音频；显示音频数、章节数和格式。
 - **两种听写模式可切换**：均衡 `Balanced`（默认，快而稳）或高保真 `Fidelity`（更细致、更慢，适合耳语和安静场景）；界面会显示所选模式的状态与首次下载提示。
 - **默认高质量路线**：WhisperJAV `balanced` + `aggressive` 敏感度 + `large-v2`；DeepSeek 日译中；`standard` 语气；简体中文。
@@ -44,7 +46,37 @@ LrcPress（幕读 · 字幕工坊）是一个轻量的 Windows 窗口。你选�
 - **旧输出自动迁移**：旧版本放在音频旁的 `.lrc` 会自动移入 `字幕\`，不重新听写。
 - **隐私**：音频只在本机处理；只把转写后的文字发给 DeepSeek 做翻译。
 
-## 从零开始：下载到使用
+## 一键安装（推荐）
+
+**[下载 Install-LrcPress.cmd](https://github.com/Orange-Cat624/LrcPress/releases/latest/download/Install-LrcPress.cmd)**（如果浏览器不直接下载，可在 [Releases 页面](https://github.com/Orange-Cat624/LrcPress/releases/latest) 下载 `LrcPress-Setup.zip`，解压后双击其中的 `Install-LrcPress.cmd`。）
+
+1. 双击 `Install-LrcPress.cmd`。Windows 如果弹出 SmartScreen 提示，点「更多信息 → 仍要运行」——脚本没有代码签名，源码就在本仓库的 `installer\` 里，可自行检查。
+2. 等待安装器完成。它会自动：
+   - 下载最新 LrcPress 程序源码；
+   - 如果没有 WhisperJAV，会下载并静默安装官方 1.10.4 版本；
+   - 确认界面所需的 pywebview 已安装；
+   - 下载 Balanced 的 faster-whisper `large-v2` 和 Fidelity 所需的 FireRedVAD、OpenAI Whisper `large-v2.pt`；
+   - 创建桌面和开始菜单快捷方式，并打开 LrcPress。
+3. 在 LrcPress 右侧点「设置 Key」，填入你自己的 DeepSeek API Key，就可以开始生成字幕了。
+
+默认安装到 `%LOCALAPPDATA%\LrcPress`。两种模式的模型共约 **6.2GB**，WhisperJAV 运行环境约 **8.3GB**；安装盘最好预留 **17GB 以上**空闲空间。下载时间取决于网络；窗口看起来没动时请不要关闭，也可以看任务管理器的网络活动确认仍在下载。
+
+一键安装器只负责下载和安装，不会上传你的文件，也不会内置 API Key。它需要访问 GitHub、Hugging Face（失败时会尝试 hf-mirror.com 镜像）和 OpenAI Whisper 的模型下载地址。
+
+**可选参数**（下载本仓库源码或 `LrcPress-Setup.zip` 后，在解压目录打开 PowerShell）：
+
+```powershell
+# 只安装 Balanced 所需模型，少下载约 3.1GB；以后使用 Fidelity 时首次会自动补齐
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1 -SkipFidelityModels
+# 安装到指定目录
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1 -InstallDir D:\LrcPress
+```
+
+如果一键安装器因为网络、权限或其它原因无法使用，下面保留了完整的手动安装方法。
+
+## 手动安装（备用）
+
+如果一键安装器因为网络、权限、公司电脑限制或其他原因无法使用，可以按下面步骤手动安装所有组件。步骤较多，但每一步都可控。
 
 下面以 Windows 10/11 x64 为例。命令在普通 PowerShell 窗口执行。**请把示例路径换成你自己的路径**。
 
@@ -355,6 +387,10 @@ $env:NO_PROXY = 'api.deepseek.com,localhost,127.0.0.1'
 ## 项目结构
 
 ```text
+Install-LrcPress.cmd    一键安装入口；单独下载也可运行
+installer/
+  install.ps1           自动下载源码、WhisperJAV、模型并创建快捷方式
+  fetch_models.py       下载 Hugging Face 模型（Balanced / FireRedVAD）
 desktop_app.py          pywebview 窗口启动器 + Api（文件夹选择、运行、取消、Key 存储）
 pipeline.py             WhisperJAV 听写 → 翻译 → LRC → 清理
 ui/
