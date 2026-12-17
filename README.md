@@ -371,6 +371,10 @@ CREDITS.md              致谢名单
 
 运行时才出现的本地文件：`config\deepseek.key`、`logs\pipeline_*.log/.report.json`、`logs\lrc_backups\`、`__pycache__\`。这些已被 `.gitignore` 排除。
 
+**定时清理：** 每次运行会写一对 `pipeline_<时间>.log` 和 `.report.json`。流水线启动时会自动只保留**最近 50 次运行**的日志和报告，更早的自动删除，所以长期使用不会无限累积。`logs\lrc_backups\` 里的旧 LRC 备份属于你主动覆盖前的安全副本，不参与自动删除。
+
+正常成功的作品文件夹里不会再有任何运行时残留：只保留原音频、你自己的文件，以及 `字幕\` 中的 `.lrc`。`%TEMP%\whisperjav_translate\` 可能有约 6 KB 的翻译提示缓存，由 WhisperJAV 复用；不属于大量累积文件。
+
 ## 已验证范围与已知限制
 
 - 实测环境：Windows 11 中文界面，150% 缩放，RTX 4060 Laptop GPU 8GB，WhisperJAV 1.10.4，pywebview 6.2.1，Python 3.13。

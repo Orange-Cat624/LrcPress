@@ -65,6 +65,7 @@ SRT_TIME = re.compile(
     r"\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*$"
 )
 LRC_FOLDER_NAME = "字幕"
+LOG_KEEP_RUNS = 50
 
 
 class Logger:
@@ -80,6 +81,33 @@ class Logger:
 
     def close(self) -> None:
         self._file.close()
+
+
+def prune_old_logs(log_directory: Path, keep_runs: int = LOG_KEEP_RUNS) -> int:
+    """Keep only the newest run logs/reports so routine use cannot grow them forever."""
+    if keep_runs < 1:
+        return 0
+    pattern = re.compile(r"^pipeline_(\d{8}_\d{6})\.(?:log|report\.json)$")
+    runs: dict[str, list[Path]] = {}
+    try:
+        entries = list(log_directory.glob("pipeline_*"))
+    except OSError:
+        return 0
+    for path in entries:
+        if not path.is_file():
+            continue
+        match = pattern.match(path.name)
+        if match:
+            runs.setdefault(match.group(1), []).append(path)
+    removed = 0
+    for stamp in sorted(runs)[:-keep_runs]:
+        for path in runs[stamp]:
+            try:
+                path.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
 
 
 @dataclass
@@ -409,6 +437,9 @@ def main() -> int:
 
         # Put logs outside the work folder so the app's SAF scan never sees them.
         logger = Logger(APP_ROOT / "logs" / f"pipeline_{timestamp}.log")
+        pruned_logs = prune_old_logs(logger.path.parent)
+        if pruned_logs:
+            logger.info(f"[日志清理] 已删除最旧的 {pruned_logs} 个日志/报告文件（只保留最近 {LOG_KEEP_RUNS} 次运行）")
         report["workFolder"] = str(work)
         logger.info(f"作品文件夹: {work}")
         logger.info(f"WhisperJAV: {install}")
