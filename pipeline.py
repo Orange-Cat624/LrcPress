@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,6 +66,7 @@ SRT_TIME = re.compile(
     r"\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*$"
 )
 LRC_FOLDER_NAME = "字幕"
+LRC_CREDIT = "该字幕由LrcPress制作"
 LOG_KEEP_RUNS = 50
 
 
@@ -115,6 +117,7 @@ class AudioItem:
     audio: Path
     source_srt: Path | None = None
     translated_srt: Path | None = None
+    translated_title: str = ""
     lrc: Path | None = None
     transcribe_ok: bool = False
     translate_ok: bool = False
@@ -273,11 +276,83 @@ def parse_srt_text(text: str) -> list[tuple[str, str]]:
     return cues
 
 
-def srt_to_lrc_text(text: str) -> str:
+def _metadata_text(value: str) -> str:
+    """Keep one LRC ID tag per line while preserving the visible wording."""
+    return re.sub(r"\s+", " ", str(value or "").replace("\ufeff", "")).strip()
+
+
+def srt_to_lrc_text(text: str, title: str = "") -> str:
     cues = parse_srt_text(text)
     if not cues:
         raise ValueError("字幕里没有可转换的时间轴")
-    return "\n".join(timestamp + line for timestamp, line in cues) + "\n"
+    header = [f"[by:{LRC_CREDIT}]"]
+    clean_title = _metadata_text(title)
+    if clean_title:
+        header.append(f"[ti:{clean_title}]")
+    return "\n".join(header + [timestamp + line for timestamp, line in cues]) + "\n"
+
+
+def build_title_srt(titles: list[str]) -> str:
+    """Build a tiny SRT so the existing provider/tone pipeline can translate titles."""
+    blocks: list[str] = []
+    for index, title in enumerate(titles, 1):
+        start_ms = (index - 1) * 2000
+        end_ms = start_ms + 1000
+
+        def stamp(value: int) -> str:
+            hours, remainder = divmod(value, 3_600_000)
+            minutes, remainder = divmod(remainder, 60_000)
+            seconds, millis = divmod(remainder, 1000)
+            return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
+
+        blocks.append(f"{index}\n{stamp(start_ms)} --> {stamp(end_ms)}\n{_metadata_text(title)}\n")
+    return "\n".join(blocks)
+
+
+def translate_audio_titles(
+    titles: list[str],
+    translator: list[str],
+    install: Path,
+    logger: Logger,
+    args: argparse.Namespace,
+) -> list[str]:
+    """Translate audio filename titles in one batch; keep originals on failure."""
+    originals = [_metadata_text(title) for title in titles]
+    if not originals:
+        return []
+    with tempfile.TemporaryDirectory(prefix="lrpress-titles-") as temp_dir:
+        source = Path(temp_dir) / "audio-titles.srt"
+        translated = Path(temp_dir) / "audio-titles-translated.srt"
+        source.write_text(build_title_srt(originals), encoding="utf-8", newline="\n")
+        command = translator + [
+            "-i", str(source),
+            "--provider", args.provider,
+            "--target", args.target,
+            "--source", "japanese",
+            "--tone", args.tone,
+            "-o", str(translated),
+        ]
+        if args.model:
+            command += ["--model", args.model]
+        logger.info(f"--- 翻译 {len(originals)} 个音频标题 ---")
+        exit_code = run_child(command, install, logger)
+        if exit_code != 0 or not translated.is_file():
+            logger.info(f"[标题翻译失败] 退出码 {exit_code}；LRC 标题将保留音频原名。")
+            return originals
+        try:
+            rows = parse_srt_text(translated.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as error:
+            logger.info(f"[标题翻译失败] 无法读取译名：{error}；LRC 标题将保留音频原名。")
+            return originals
+    if len(rows) != len(originals):
+        logger.info(f"[标题翻译失败] 返回 {len(rows)} 个标题，预期 {len(originals)} 个；LRC 标题将保留音频原名。")
+        return originals
+    result: list[str] = []
+    for original, (_, translated_title) in zip(originals, rows):
+        clean = _metadata_text(translated_title)
+        result.append(clean or original)
+    logger.info(f"[标题已翻译] {len(result)} 个音频标题会写入对应 LRC 的第二行。")
+    return result
 
 
 def lrc_path_for(work: Path, audio: Path) -> Path:
@@ -564,6 +639,17 @@ def main() -> int:
                     item.error = f"翻译失败（退出码 {exit_code}）"
                     logger.info(f"[翻译失败] {item.audio.name}: {item.error}")
 
+            headed_items = [
+                item for item in active_items
+                if item.translate_ok and item.translated_srt is not None and item.translated_srt.is_file()
+            ]
+            if headed_items:
+                translated_titles = translate_audio_titles(
+                    [item.audio.stem for item in headed_items], translator, install, logger, args
+                )
+                for item, translated_title in zip(headed_items, translated_titles):
+                    item.translated_title = translated_title
+
             logger.info("=== 3/3 中文 SRT -> LRC ===")
             for item in active_items:
                 if not item.translate_ok or item.translated_srt is None or not item.translated_srt.is_file():
@@ -572,7 +658,10 @@ def main() -> int:
                 if lrc_path is None:
                     continue
                 try:
-                    lrc_text = srt_to_lrc_text(item.translated_srt.read_text(encoding="utf-8-sig"))
+                    lrc_text = srt_to_lrc_text(
+                        item.translated_srt.read_text(encoding="utf-8-sig"),
+                        title=item.translated_title or item.audio.stem,
+                    )
                     if lrc_path.exists():
                         # With --overwrite-lrc the old copy is safe in logs, not
                         # beside the audio; the work folder stays clean.
