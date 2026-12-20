@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (sel) => document.querySelector(sel);
-  const viewIds = ["viewIdle", "viewRunning", "viewDone", "viewError"];
+  const viewIds = ["viewIdle", "viewRunning", "viewWaiting", "viewDone", "viewError"];
 
   const el = {
     views: Object.fromEntries(viewIds.map((id) => [id, document.getElementById(id)])),
@@ -22,6 +22,9 @@
     runLog: $("#runLog"), runElapsed: $("#runElapsed"),
     doneAudio: $("#doneAudio"), doneFiles: $("#doneFiles"), doneLines: $("#doneLines"),
     doneDesc: $("#doneDesc"), openFolderBtn: $("#openFolderBtn"), againBtn: $("#againBtn"),
+    waitingDesc: $("#waitingDesc"), waitingAudio: $("#waitingAudio"), waitingFiles: $("#waitingFiles"),
+    waitingLines: $("#waitingLines"), waitingNote: $("#waitingNote"), retryUploadBtn: $("#retryUploadBtn"),
+    openWaitingFolderBtn: $("#openWaitingFolderBtn"), dismissWaitingBtn: $("#dismissWaitingBtn"),
     errorKicker: $(".error-kicker"), errorMessage: $("#errorMessage"), errorDetail: $("#errorDetail"),
     retryBtn: $("#retryBtn"), errorBackBtn: $("#errorBackBtn"),
     dedupeToggle: $("#dedupeToggle"), mp3Toggle: $("#mp3Toggle"),
@@ -64,6 +67,7 @@
   let phoneCancelRequested = false;
   let phoneListGeneration = 0;
   let phoneImportPoll = null;
+  let waitingLrcFolder = "";
 
   const stageTitles = {
     1: ["听写日文", "WhisperJAV 正在本机分析音频，请让它安静地听完。"],
@@ -901,6 +905,63 @@
     refreshCapabilities();
   }
 
+  function showWaitingPhone(state) {
+    const stats = (state && state.result) || {};
+    const retrying = Boolean(state && state.returnRetrying);
+    const error = (stats.phoneUpload && stats.phoneUpload.error) || (state && state.returnLastError) || "";
+    waitingLrcFolder = stats.lrcFolder || "";
+    el.waitingAudio.textContent = String(stats.audio ?? 0);
+    el.waitingFiles.textContent = String(stats.lrcCount ?? 0);
+    el.waitingLines.textContent = String(stats.lrcLines ?? 0);
+    const produced = `${stats.audio ?? 0} 个音频已经处理完，${stats.lrcCount ?? 0} 个 LRC 已生成在电脑的「字幕」文件夹。`;
+    el.waitingDesc.textContent = retrying
+      ? `${produced}电脑副本仍保留，正在尝试把字幕写回手机，请不要断开 USB。`
+      : `${produced}电脑副本和字幕都已保留；把手机重新接上后即可继续写回，不需要重新听写或翻译。`;
+    el.waitingNote.textContent = retrying
+      ? ((state && state.stageDetail) || "正在检查手机连接并回传字幕…")
+      : (error ? `上次没有检测到可写回的手机：${error}　请解锁手机并连接 USB，选择「传输文件 / MTP」。连接后会自动重试，也可以点「立即重试回传」。`
+               : "保持手机解锁，连接 USB 并选择「传输文件 / MTP」。连接后会自动重试回传，不需要重新听写或翻译。");
+    el.retryUploadBtn.disabled = retrying;
+    el.retryUploadBtn.textContent = retrying ? "正在回传…" : "立即重试回传";
+    el.openWaitingFolderBtn.disabled = !waitingLrcFolder;
+    el.dismissWaitingBtn.disabled = retrying;
+    busy = false;
+    document.body.dataset.state = "waiting_phone";
+    el.startBtn.hidden = true;
+    el.cancelBtn.hidden = true;
+    el.startHint.textContent = "字幕已生成 · 等待写回手机";
+    setFooter(retrying ? "正在回传字幕到手机…" : "字幕已生成 · 等待手机重新连接回传");
+    setView("viewWaiting");
+  }
+
+  async function retryPhoneUpload() {
+    if (!api) return;
+    el.retryUploadBtn.disabled = true;
+    try {
+      const reply = await api.retry_phone_return();
+      if (reply && reply.ok === false) {
+        showToast(reply.error || "现在没有等待回传的字幕。");
+      }
+    } catch (error) {
+      showToast(`重试回传失败：${error}`);
+    }
+    pollRun();
+  }
+
+  async function openWaitingFolder() {
+    if (!api || !waitingLrcFolder) return;
+    const result = await api.open_folder(waitingLrcFolder);
+    if (!result || !result.ok) showToast((result && result.error) || "打不开电脑字幕文件夹。");
+  }
+
+  async function dismissWaiting() {
+    if (!api) return;
+    if (!window.confirm("字幕和电脑副本会保留，但不再自动等待手机回传。之后可以在 imports 文件夹里找到字幕。确定吗？")) return;
+    await api.dismiss_phone_return();
+    resetToIdle(true, false);
+    showToast("字幕和电脑副本已保留，可在 imports 文件夹中找到。");
+  }
+
   function showError(message, detail, state) {
     el.errorKicker.textContent = state === "cancelled" ? "已停止" : "未完成";
     el.errorMessage.textContent = message || "这次没有完成。请再试一次。";
@@ -929,6 +990,12 @@
     renderRunState(state);
     if (state && state.state === "running") {
       pollTimer = window.setTimeout(pollRun, 550);
+      return;
+    }
+    if (state && state.state === "waiting_phone") {
+      stopElapsedClock();
+      showWaitingPhone(state);
+      pollTimer = window.setTimeout(pollRun, 750);
       return;
     }
     busy = false;
@@ -1036,6 +1103,9 @@
     el.startBtn.addEventListener("click", () => beginRun(currentConfig()));
     el.cancelBtn.addEventListener("click", cancelRun);
     el.openFolderBtn.addEventListener("click", openResultFolder);
+    el.retryUploadBtn.addEventListener("click", retryPhoneUpload);
+    el.openWaitingFolderBtn.addEventListener("click", openWaitingFolder);
+    el.dismissWaitingBtn.addEventListener("click", dismissWaiting);
     el.againBtn.addEventListener("click", () => resetToIdle(true, true));
     el.errorBackBtn.addEventListener("click", () => resetToIdle(true, true));
     el.retryBtn.addEventListener("click", () => {
@@ -1113,6 +1183,11 @@
       el.cancelBtn.hidden = true;
       updateStartState();
       apiReady = true;
+      const pendingState = await api.get_run_state();
+      if (pendingState && pendingState.state === "waiting_phone") {
+        showWaitingPhone(pendingState);
+        pollTimer = window.setTimeout(pollRun, 750);
+      }
       document.documentElement.dataset.ready = "true";
     } catch (error) {
       showToast("界面初始化失败，请重新打开字幕工坊。");

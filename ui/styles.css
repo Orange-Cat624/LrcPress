@@ -632,6 +632,13 @@ body[data-state="done"] .statusline__left i { background: #8aa072; }
 .phone__cancel { flex: 0 0 auto; min-height: 35px; padding: 6px 13px; border-radius: 10px; font-size: 11px; }
 .phone__cancel:disabled { opacity: 0.55; cursor: not-allowed; }
 
+/* ---------- Waiting for the phone to return (local LRC is already safe) ---------- */
+.view--waiting .waiting-mark { color: var(--orange); border-color: rgba(243, 160, 92, 0.75); background: rgba(243, 160, 92, 0.07); }
+.view--waiting .waiting-kicker { color: var(--orange-hot); }
+.view--waiting .done-lede { max-width: 59ch; }
+.view--waiting .done-actions { row-gap: 10px; }
+.view--waiting .primary-btn:disabled { cursor: wait; opacity: .62; }
+
 @media (max-width: 700px) {
   .phone { padding: 19px 17px 16px; }
   .phone__foot { align-items: flex-start; flex-direction: column; }

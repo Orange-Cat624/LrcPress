@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import importlib.metadata
+import json
 import os
 import re
 import shutil
@@ -36,6 +37,7 @@ if not PYTHON.exists():
     PYTHON = Path(sys.executable)
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+PHONE_RETURN_RETRY_SECONDS = 2.5
 
 try:
     WHISPERJAV_VERSION = importlib.metadata.version("whisperjav")
@@ -166,7 +168,13 @@ class Api:
         self._phone_cancel = threading.Event()
         self._phone_return_target: dict | None = None
         self._run_return_target: dict | None = None
+        self._pending_return_path = ROOT / "config" / "pending_phone_return.json"
+        self._pending_return: dict | None = None
+        self._return_wake = threading.Event()
+        self._return_cancel = threading.Event()
+        self._return_thread: threading.Thread | None = None
         phone_import.cleanup_incomplete_imports(ROOT / "imports")
+        self._restore_pending_return()
 
     # ---------- helpers ----------
     @staticmethod
@@ -449,6 +457,8 @@ class Api:
         if len(path) < minimum:
             return {"ok": False, "error": "请先进入具体的作品文件夹，再点“导入这个文件夹”。"}
         with self._lock:
+            if self._pending_return is not None:
+                return {"ok": False, "error": "还有字幕等待写回手机。请重新连接手机完成回传，或先选择在电脑上保留字幕。"}
             if self._proc is not None and self._proc.poll() is None:
                 return {"ok": False, "error": "字幕正在制作中，请完成或取消后再导入手机作品。"}
         with self._phone_lock:
@@ -608,6 +618,8 @@ class Api:
         if mode not in ("balanced", "fidelity"):
             return {"ok": False, "error": "不支持的听写模式。"}
         with self._lock:
+            if self._pending_return is not None:
+                return {"ok": False, "error": "还有字幕等待写回手机。请重新连接手机完成回传，或先选择在电脑上保留字幕。"}
             if self._proc is not None and self._proc.poll() is None:
                 return {"ok": False, "error": "已经有一项任务在制作中。"}
             self._active_key = key
@@ -693,6 +705,7 @@ class Api:
             result_snapshot = None
             local_cleanup_ok = None
             cleanup_error = ""
+            waiting_return_pending = None
             if (
                 return_code == 0
                 and not self._cancel_requested
@@ -733,7 +746,28 @@ class Api:
                     if return_target is not None:
                         result = dict(self._state.get("result") or {})
                         if upload_error:
-                            result["phoneUpload"] = {"ok": False, "error": upload_error}
+                            result["phoneUpload"] = {"ok": False, "retryable": True, "error": upload_error}
+                            waiting_return_pending = {
+                                "id": uuid.uuid4().hex,
+                                "target": copy.deepcopy(return_target),
+                                "result": copy.deepcopy(result),
+                                "onlyMp3": bool(self._last_only_mp3),
+                                "dedupe": bool(self._last_dedupe),
+                                "lastError": upload_error,
+                                "attempts": 1,
+                                "elapsedSec": round(time.monotonic() - self._started_monotonic, 1),
+                            }
+                            self._pending_return = waiting_return_pending
+                            final_state = "waiting_phone"
+                            error_text = ""
+                            self._state.update(
+                                stage=3,
+                                stageTitle="等待手机重新连接",
+                                stageDetail="字幕已经生成在电脑。解锁手机、接上 USB 并选择传输文件，连接后会自动继续回传。",
+                                returnRetrying=False,
+                                returnAttempts=1,
+                                returnLastError=upload_error,
+                            )
                         else:
                             result["phoneUpload"] = {"ok": True, "fileCount": upload_count}
                             result["localCopyCleaned"] = bool(local_cleanup_ok)
@@ -752,6 +786,9 @@ class Api:
                 self._state.update(state=final_state, error=error_text)
                 self._state["elapsedSec"] = round(time.monotonic() - self._started_monotonic, 1)
                 self._proc = None
+            if waiting_return_pending is not None:
+                self._persist_pending_return()
+                self._start_return_watcher()
         except Exception as error:
             with self._lock:
                 self._state.update(state="error", error=f"制作进程异常：{error}")
@@ -768,12 +805,232 @@ class Api:
         if not message:
             return
         with self._lock:
-            if self._state.get("state") == "running":
+            if self._state.get("state") in ("running", "waiting_phone"):
                 self._state.update(
                     stage=3,
                     stageTitle="回传字幕到手机",
                     stageDetail=message,
+                    returnRetrying=True,
                 )
+
+    # ---------- durable, retryable return to a disconnected phone ----------
+    @staticmethod
+    def _copy_public_result(result: dict) -> dict:
+        data = dict(result or {})
+        # JSON round-trip also proves the pending manifest stays serializable.
+        return copy.deepcopy(data)
+
+    def _persist_pending_return(self) -> None:
+        with self._lock:
+            pending = copy.deepcopy(self._pending_return)
+        path = self._pending_return_path
+        if pending is None:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_suffix(path.suffix + ".tmp")
+            temp.write_text(json.dumps({"version": 1, **pending}, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(temp, path)
+            with self._lock:
+                self._state["pendingReturnSaved"] = True
+        except Exception as error:
+            with self._lock:
+                self._state["pendingReturnSaved"] = False
+                self._state["pendingReturnSaveError"] = str(error)
+            self._append_log(f"等待回传记录保存失败：{error}")
+
+    def _restore_pending_return(self) -> None:
+        path = self._pending_return_path
+        if not path.is_file():
+            return
+        try:
+            pending = json.loads(path.read_text(encoding="utf-8"))
+            target = pending.get("target") or {}
+            method = str(target.get("method") or "")
+            segments = target.get("segments")
+            folder = Path(str(target.get("folder") or ""))
+            imports_root = (ROOT / "imports").resolve()
+            inside_imports = folder.resolve().is_relative_to(imports_root)
+            if method not in ("mtp", "adb") or not isinstance(segments, list) or not inside_imports or not folder.is_dir():
+                raise ValueError("待回传记录已失效")
+            if not any((folder / pipeline.LRC_FOLDER_NAME).rglob("*.lrc")):
+                raise ValueError("待回传的电脑字幕已不存在")
+            if not isinstance(pending.get("result"), dict):
+                pending["result"] = self._compute_result_counts(folder, bool(pending.get("onlyMp3")), bool(pending.get("dedupe")))
+            pending.setdefault("id", uuid.uuid4().hex)
+            pending.setdefault("attempts", 0)
+            pending.setdefault("lastError", "手机目前未连接。")
+            pending["target"] = {"method": method, "segments": [str(part) for part in segments], "folder": str(folder), "sourceLabel": str(target.get("sourceLabel") or "")}
+            self._pending_return = pending
+            result = self._copy_public_result(pending["result"])
+            result["phoneUpload"] = {"ok": False, "error": pending.get("lastError") or "手机目前未连接。"}
+            self._state = {
+                "state": "waiting_phone",
+                "stage": 3,
+                "stageTitle": "等待手机重新连接",
+                "stageDetail": "字幕和电脑副本都还在。重新连接手机后会自动继续回传。",
+                "elapsedSec": pending.get("elapsedSec", 0),
+                "result": result,
+                "error": "",
+                "returnRetrying": False,
+                "returnAttempts": pending.get("attempts", 0),
+                "returnLastError": pending.get("lastError") or "",
+                "restoredPendingReturn": True,
+            }
+            self._start_return_watcher()
+        except Exception:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self._pending_return = None
+
+    def _start_return_watcher(self) -> None:
+        with self._lock:
+            if self._pending_return is None:
+                return
+            existing = self._return_thread
+            if existing is not None and existing.is_alive():
+                self._return_wake.set()
+                return
+            self._return_wake = threading.Event()
+            self._return_cancel = threading.Event()
+            thread = threading.Thread(
+                target=self._return_watcher_loop,
+                args=(self._return_wake, self._return_cancel),
+                daemon=True,
+            )
+            self._return_thread = thread
+            thread.start()
+
+    def _return_watcher_loop(self, wake: threading.Event, cancel: threading.Event) -> None:
+        attempts_this_watch = 0
+        while not cancel.is_set():
+            with self._lock:
+                pending = copy.deepcopy(self._pending_return)
+            if pending is None:
+                return
+            if attempts_this_watch == 0:
+                cancel.wait(0.8)
+            else:
+                wake.wait(PHONE_RETURN_RETRY_SECONDS)
+            wake.clear()
+            if cancel.is_set():
+                return
+            with self._lock:
+                pending = copy.deepcopy(self._pending_return)
+                if pending is None:
+                    return
+                self._state.update(
+                    stage=3,
+                    stageTitle="回传字幕到手机",
+                    stageDetail="正在检查手机连接并回传字幕…",
+                    returnRetrying=True,
+                )
+            target = pending.get("target") or {}
+            folder = Path(str(target.get("folder") or ""))
+            attempts_this_watch += 1
+            try:
+                imports_root = (ROOT / "imports").resolve()
+                if not folder.resolve().is_relative_to(imports_root):
+                    raise RuntimeError("电脑副本不在 imports 目录中，已停止自动回传。")
+                upload_count = phone_import.upload_lrc(
+                    str(target.get("method") or ""),
+                    list(target.get("segments") or []),
+                    folder / pipeline.LRC_FOLDER_NAME,
+                    self._phone_upload_progress,
+                    cancel.is_set,
+                )
+            except Exception as error:
+                message = str(error) or "暂时没检测到手机，请重新连接并解锁手机。"
+                with self._lock:
+                    if self._pending_return is not None and self._pending_return.get("id") == pending.get("id"):
+                        self._pending_return["lastError"] = message
+                        self._pending_return["attempts"] = attempts_this_watch
+                        result = self._copy_public_result(self._state.get("result") or pending.get("result") or {})
+                        result["phoneUpload"] = {"ok": False, "retryable": True, "error": message}
+                        self._state.update(
+                            stage=3,
+                            stageTitle="等待手机重新连接",
+                            stageDetail="字幕已经生成在电脑。解锁手机、接上 USB 并选择传输文件，连接后会自动继续回传。",
+                            result=result,
+                            returnRetrying=False,
+                            returnAttempts=attempts_this_watch,
+                            returnLastError=message,
+                        )
+                self._persist_pending_return()
+                continue
+            # Success: remove local intermediate copy only after the phone has the LRCs.
+            local_cleanup_ok = True
+            cleanup_error = ""
+            try:
+                shutil.rmtree(folder)
+            except Exception as error:
+                local_cleanup_ok = False
+                cleanup_error = str(error) or "无法清理临时音频副本。"
+            with self._lock:
+                if self._pending_return is None or self._pending_return.get("id") != pending.get("id"):
+                    return
+                result = self._copy_public_result(self._state.get("result") or pending.get("result") or {})
+                result["phoneUpload"] = {"ok": True, "fileCount": upload_count}
+                result["localCopyCleaned"] = local_cleanup_ok
+                if not local_cleanup_ok:
+                    result["localCleanupError"] = cleanup_error
+                self._state.update(
+                    state="done",
+                    stage=3,
+                    stageTitle="回传字幕到手机",
+                    stageDetail="字幕已写回手机原作品的「字幕」文件夹。",
+                    result=result,
+                    returnRetrying=False,
+                    returnAttempts=attempts_this_watch,
+                    returnLastError="",
+                )
+                self._pending_return = None
+                self._phone_return_target = None
+                self._run_return_target = None
+            if local_cleanup_ok:
+                self._append_log("已清理电脑上的临时音频副本。")
+            else:
+                self._append_log(f"清理临时副本失败：{cleanup_error}")
+            self._persist_pending_return()
+            return
+
+    def retry_phone_return(self) -> dict:
+        with self._lock:
+            if self._pending_return is None:
+                return {"ok": False, "error": "现在没有等待回传的字幕。"}
+            self._state.update(
+                stage=3,
+                stageTitle="正在检查手机连接",
+                stageDetail="正在立即重试回传，请保持手机解锁并选择“传输文件 / MTP”。",
+                returnRetrying=True,
+            )
+            self._return_wake.set()
+        self._start_return_watcher()
+        return {"ok": True}
+
+    def dismiss_phone_return(self) -> dict:
+        with self._lock:
+            if self._pending_return is not None:
+                self._pending_return = None
+                self._return_cancel.set()
+                self._return_wake.set()
+                self._phone_return_target = None
+                self._run_return_target = None
+            self._state = {
+                "state": "idle", "stage": 1, "stageTitle": "听写日文", "stageDetail": "",
+                "elapsedSec": 0,
+                "result": {"audio": 0, "lrcCount": 0, "lrcLines": 0, "lrcFolder": "", "lrcPaths": []},
+                "error": "",
+            }
+            self._log_lines = []
+        self._persist_pending_return()
+        return {"ok": True}
 
     @staticmethod
     def _kill_tree(pid: int) -> None:
@@ -818,6 +1075,8 @@ class Api:
 
     def shutdown(self) -> None:
         self.cancel_run()
+        self._return_cancel.set()
+        self._return_wake.set()
         try:
             self.cancel_phone_import()
             thread = self._phone_thread
