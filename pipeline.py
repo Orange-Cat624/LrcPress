@@ -276,8 +276,8 @@ def parse_srt_text(text: str) -> list[tuple[str, str]]:
     return cues
 
 
-def _metadata_text(value: str) -> str:
-    """Keep one LRC ID tag per line while preserving the visible wording."""
+def _single_line(value: str) -> str:
+    """Keep one timed subtitle per line while preserving the visible wording."""
     return re.sub(r"\s+", " ", str(value or "").replace("\ufeff", "")).strip()
 
 
@@ -285,10 +285,12 @@ def srt_to_lrc_text(text: str, title: str = "") -> str:
     cues = parse_srt_text(text)
     if not cues:
         raise ValueError("字幕里没有可转换的时间轴")
-    header = [f"[by:{LRC_CREDIT}]"]
-    clean_title = _metadata_text(title)
+    # These are real timed subtitle lines, not invisible ID tags: LrcHud should
+    # display both at the very beginning and include them in its lyric list.
+    header = [f"[00:00.00]{LRC_CREDIT}"]
+    clean_title = _single_line(title)
     if clean_title:
-        header.append(f"[ti:{clean_title}]")
+        header.append(f"[00:00.00]{clean_title}")
     return "\n".join(header + [timestamp + line for timestamp, line in cues]) + "\n"
 
 
@@ -305,7 +307,7 @@ def build_title_srt(titles: list[str]) -> str:
             seconds, millis = divmod(remainder, 1000)
             return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
 
-        blocks.append(f"{index}\n{stamp(start_ms)} --> {stamp(end_ms)}\n{_metadata_text(title)}\n")
+        blocks.append(f"{index}\n{stamp(start_ms)} --> {stamp(end_ms)}\n{_single_line(title)}\n")
     return "\n".join(blocks)
 
 
@@ -317,7 +319,7 @@ def translate_audio_titles(
     args: argparse.Namespace,
 ) -> list[str]:
     """Translate audio filename titles in one batch; keep originals on failure."""
-    originals = [_metadata_text(title) for title in titles]
+    originals = [_single_line(title) for title in titles]
     if not originals:
         return []
     with tempfile.TemporaryDirectory(prefix="lrpress-titles-") as temp_dir:
@@ -349,7 +351,7 @@ def translate_audio_titles(
         return originals
     result: list[str] = []
     for original, (_, translated_title) in zip(originals, rows):
-        clean = _metadata_text(translated_title)
+        clean = _single_line(translated_title)
         result.append(clean or original)
     logger.info(f"[标题已翻译] {len(result)} 个音频标题会写入对应 LRC 的第二行。")
     return result

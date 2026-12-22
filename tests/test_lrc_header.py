@@ -14,26 +14,28 @@ class LrcHeaderTests(unittest.TestCase):
         "2\n00:00:01,300 --> 00:00:03,000\n今日も頑張ろう\n"
     )
 
-    def test_credit_and_translated_title_are_the_first_two_lines(self):
+    def test_credit_and_translated_title_are_timed_subtitle_lines_at_the_start(self):
         text = pipeline.srt_to_lrc_text(self.SRT, title="早安，今天也加油")
         lines = text.splitlines()
-        self.assertEqual("[by:该字幕由LrcPress制作]", lines[0])
-        self.assertEqual("[ti:早安，今天也加油]", lines[1])
+        self.assertEqual("[00:00.00]该字幕由LrcPress制作", lines[0])
+        self.assertEqual("[00:00.00]早安，今天也加油", lines[1])
         self.assertEqual("[00:00.00]おはよう", lines[2])
         self.assertEqual("[00:01.30]今日も頑張ろう", lines[3])
+        self.assertNotIn("[by:", text)
+        self.assertNotIn("[ti:", text)
         self.assertEqual(4, len(lines))
 
-    def test_count_lrc_lines_ignores_the_two_metadata_header_lines(self):
+    def test_count_lrc_lines_includes_the_two_visible_intro_lines(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "sample.lrc"
             path.write_text(pipeline.srt_to_lrc_text(self.SRT, title="标题"), encoding="utf-8")
-            self.assertEqual(2, pipeline.count_lrc_lines(path))
+            self.assertEqual(4, pipeline.count_lrc_lines(path))
 
-    def test_metadata_title_is_single_line(self):
+    def test_visible_title_is_a_single_timed_line(self):
         text = pipeline.srt_to_lrc_text(self.SRT, title="  第一行\n第二行\t标题  ")
         lines = text.splitlines()
-        self.assertEqual("[by:该字幕由LrcPress制作]", lines[0])
-        self.assertEqual("[ti:第一行 第二行 标题]", lines[1])
+        self.assertEqual("[00:00.00]该字幕由LrcPress制作", lines[0])
+        self.assertEqual("[00:00.00]第一行 第二行 标题", lines[1])
         self.assertTrue(lines[2].startswith("[00:00.00]"))
 
     def test_titles_are_translated_in_one_batch_with_the_same_provider_options(self):
