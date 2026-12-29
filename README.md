@@ -255,10 +255,10 @@ New-Item -ItemType Junction -Path "$env:USERPROFILE\.cache\whisper" -Target 'D:\
 
 「更多选项」里可以勾：
 
-- **同名副本只留一份**：例如同一个作品同时有 WAV 和 MP3 且文件名相同，只处理优先级高的一份；
+- 打开 **同名副本只留一份** 后，同一目录中的 `01.wav` 和 `01.mp3` 只处理 MP3。不同目录中的 `CD1/01.wav` 和 `CD2/01.wav` 会分别处理。
 - **只处理 MP3**：跳过 WAV/FLAC 等。
 
-默认会处理文件夹内所有支持的音频格式。如果同时有 MP3 和 WAV 两套同名文件，建议打开「同名副本只留一份」，避免重复听写和 LRC 同名覆盖。
+默认会处理文件夹内所有支持的音频格式。如果同一目录中有 MP3 和 WAV 两套同名文件，建议打开「同名副本只留一份」，避免重复听写和 LRC 同名覆盖。
 
 ### 第 7 步：导入幕读
 
@@ -389,7 +389,7 @@ $env:NO_PROXY = 'api.deepseek.com,localhost,127.0.0.1'
 | `--provider deepseek` | 默认 DeepSeek；其它服务器需在环境里设置自己的 Key，详见 WhisperJAV 文档 |
 | `--target chinese` | 目标语言，默认简体中文 |
 | `--only-ext mp3` | 只处理指定扩展名，可重复，如 `--only-ext mp3 --only-ext m4a` |
-| `--dedupe-same-name` | 同名不同格式只保留优先级最高的一份 |
+| `--dedupe-same-name` | 同一目录内同名的不同格式只保留优先级最高的一份 |
 | `--overwrite-lrc` | 强制重新生成并覆盖已有 LRC（旧 LRC 备份到 `logs\lrc_backups\`） |
 | `--list-only` | 只列出会处理的音频，不加载模型 |
 | `--check-environment` | 检查 WhisperJAV 路径、可执行文件和 API Key 环境变量 |
@@ -424,7 +424,7 @@ $env:NO_PROXY = 'api.deepseek.com,localhost,127.0.0.1'
 **完成后没有字幕 / 某些音频失败**
 ：看失败页或 `logs\pipeline_*.log` 的最后几行。失败的音频中间文件会保留，可以修好 Key、网络或模型后点「再试一次」。输入文件夹需要包含受支持的音频格式。
 
-**一部作品同时有 WAV、MP3 等多种格式**
+**同一目录中有 WAV、MP3 等多种格式的同名文件**
 ：打开「同名副本只留一份」，或使用 `--dedupe-same-name`；否则同名的 LRC 会互相覆盖，也会浪费时间重复听写。
 
 **想重新生成已有 LRC**
@@ -468,6 +468,7 @@ THIRD_PARTY_NOTICES.md  第三方许可证
 CREDITS.md              致谢名单
 CHANGELOG.md            版本更新记录
 tests/
+  test_dedupe_same_name.py    同目录去重、跨目录保留与桌面端计数测试
   test_phone_return_retry.py  等待回传、重启恢复与重试清理的自动化测试
 ```
 
