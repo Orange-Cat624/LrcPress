@@ -198,11 +198,7 @@ class Api:
         """Count the final LRC deliverables in the subtitle folder."""
         files = pipeline.discover_audio(folder, {".mp3"} if only_mp3 else set())
         if dedupe:
-            groups: dict[str, list[Path]] = {}
-            for file in files:
-                groups.setdefault(file.stem.casefold(), []).append(file)
-            files = [sorted(group, key=lambda path: (pipeline.EXTENSION_PRIORITY.get(path.suffix.lower(), 99), str(path).casefold()))[0]
-                     for group in groups.values()]
+            files = [group[0] for group in pipeline.group_audio_by_chapter(files).values()]
         lrc_lines = 0
         lrc_paths: list[str] = []
         for audio in files:
@@ -324,7 +320,7 @@ class Api:
             "path": str(path.resolve()),
             "name": path.name or str(path),
             "audioCount": len(files),
-            "stemCount": len({file.stem.casefold() for file in files}),
+            "stemCount": len(pipeline.group_audio_by_chapter(files)),
             "formats": formats,
             "preview": [file.name for file in files[:3]],
         }

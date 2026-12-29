@@ -147,7 +147,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--target", default="chinese", choices=TARGET_NAMES, help="目标语言，默认 chinese")
     parser.add_argument("--tone", default="standard", choices=["standard", "contextual", "pornify"], help="翻译语气风格，默认 standard")
     parser.add_argument("--only-ext", action="append", default=[], help="只处理指定扩展名，可重复，例如 --only-ext mp3")
-    parser.add_argument("--dedupe-same-name", action="store_true", help="同名但不同格式/副本只处理优先级最高的一份")
+    parser.add_argument("--dedupe-same-name", action="store_true", help="同一目录内同名的不同格式只处理优先级最高的一份")
     parser.add_argument("--skip-transcribe", action="store_true", help="复用已有 WhisperJAV 日文字幕，只翻译")
     parser.add_argument("--skip-translate", action="store_true", help="只转写，不调用翻译")
     parser.add_argument("--retranslate", action="store_true", help="已有中文 SRT 也重新翻译")
@@ -177,13 +177,20 @@ def discover_audio(work: Path, only_ext: set[str]) -> list[Path]:
     return files
 
 
-def dedupe_same_name(files: list[Path], logger: Logger) -> list[Path]:
-    groups: dict[str, list[Path]] = {}
+def group_audio_by_chapter(files: list[Path]) -> dict[tuple[Path, str], list[Path]]:
+    """Group alternate formats by chapter, mirroring the subfolders kept by lrc_path_for."""
+    groups: dict[tuple[Path, str], list[Path]] = {}
     for path in files:
-        groups.setdefault(path.stem.casefold(), []).append(path)
-    selected: list[Path] = []
+        groups.setdefault((path.parent, path.stem.casefold()), []).append(path)
     for group in groups.values():
-        group.sort(key=lambda path: (EXTENSION_PRIORITY.get(path.suffix.lower(), 99), str(path).casefold()))
+        if len(group) > 1:
+            group.sort(key=lambda path: (EXTENSION_PRIORITY.get(path.suffix.lower(), 99), str(path).casefold()))
+    return groups
+
+
+def dedupe_same_name(files: list[Path], logger: Logger) -> list[Path]:
+    selected: list[Path] = []
+    for group in group_audio_by_chapter(files).values():
         selected.append(group[0])
         for skipped in group[1:]:
             logger.info(f"[同名去重] 保留 {group[0]}；跳过 {skipped}")
