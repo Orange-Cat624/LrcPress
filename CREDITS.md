@@ -45,6 +45,11 @@
 - 服务：[DeepSeek](https://www.deepseek.com/)
 - 使用方式：可选的云端翻译服务。WhisperJAV 把转写后的**文字**翻译成中文时调用 DeepSeek API；音频不离开本机。DeepSeek 不是打包进本工具的软件，使用其 API 需遵守 DeepSeek 自己的服务条款并自备 API Key。
 
+## 社区贡献者
+
+- [@laok775](https://github.com/laok775)：提交同目录去重修复和回归测试，帮助多碟、多目录作品保留各自的章节字幕。
+- [@imqiuwan](https://github.com/imqiuwan)：复现多碟同名文件被误去重的问题，并提出按父目录分组的建议。
+
 ## 其他
 
 - 感谢 WhisperJAV 依赖树中的 PyTorch、torchaudio、CTranslate2、faster-whisper、FFmpeg 等开源项目；它们由 WhisperJAV 的安装环境提供，本仓库不单独分发。
